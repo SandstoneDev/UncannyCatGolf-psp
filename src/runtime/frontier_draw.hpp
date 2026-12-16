@@ -23,8 +23,9 @@ template<class Atlas>
 void drawFrontierBlocks(const GameplayView& view,const Round& round,const Atlas& faces) {
     if (!faces.texture() || !round.switchStage) return;
     setFrontierTexture(faces);
+    SpriteBatch078 batch(round.switchStage->blockCount);  // Build 078r P4: one atlas, no state change
     for (unsigned index=0;index<round.switchStage->blockCount;++index)
-        sharedActor(view,faces.patch(round.switches.face(index)),round.switchStage->blocks[index].center);
+        sharedActor(batch,view,faces.patch(round.switches.face(index)),round.switchStage->blocks[index].center);
 }
 
 template<unsigned Width=0,unsigned Height=0,class Atlas>

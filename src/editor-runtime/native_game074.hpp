@@ -2,6 +2,7 @@
 #include "native_state_router074.hpp"
 #include "native_save_controller074.hpp"
 #include "home_exit067.hpp"
+#include "loose_saves082.hpp"
 #include <psputility.h>
 #include <pspgu.h>
 #include <pspdisplay.h>
@@ -13,6 +14,8 @@ inline NativeRoute074::Router router;
 inline NativeSave074::Controller controller;
 inline uint64_t durableRevision=0;
 inline bool nativeExists=false, ready=false, active=false, failed=false, russian=false;
+// Build 082: ordinary save files; the native save is not used (see loose_saves082.hpp).
+inline bool loose=false;
 inline char logPath[1024]{};
 inline int serializationError=0;
 inline void event(const char*name,int error=0){
@@ -20,8 +23,9 @@ inline void event(const char*name,int error=0){
  const auto trace=controller.diagnostic();
  if(auto*f=std::fopen(logPath,"a")){std::fprintf(f,"build=075 event=native_%s error=%d generation=%llu revision=%llu durable=%llu entries=%u bytes=%u pre_status=%08x init_result=%08x last_status=%d mode=%d multi=%d\n",name,error,(unsigned long long)controller.generation(),(unsigned long long)router.archive().revision(),(unsigned long long)durableRevision,unsigned(router.archive().size()),unsigned(router.archive().encodedSize()),unsigned(trace.beforeStatus),unsigned(trace.initResult),trace.lastStatus,trace.mode,trace.multi);std::fclose(f);}
 }
-inline bool dirty(){return ready&&(!nativeExists||router.archive().revision()!=durableRevision);}
+inline bool dirty(){return !loose&&ready&&(!nativeExists||router.archive().revision()!=durableRevision);}
 inline bool flush(){
+ if(loose)return true;
  if(!ready||active||router.archive().writableHandles()){errno=EBUSY;return false;}
  if(!dirty())return true;
  serializationError=0;active=true;const auto revision=router.archive().revision();
@@ -96,13 +100,36 @@ inline bool importLegacy(const char*root){
  if(!ok||scan<0||closed!=0){event("import_error",scan<0?scan:-errno);return false;}
  router.archive()=std::move(imported);event("legacy_imported");return true;
 }
+extern "C" int __real_remove(const char*);
+extern "C" int __real_rename(const char*,const char*);
+inline LooseSaves082::FileOps looseOps(){
+ extern std::FILE* realLegacyOpen(const char*,const char*);
+ LooseSaves082::FileOps ops;ops.open=realLegacyOpen;ops.remove=__real_remove;ops.rename=__real_rename;return ops;
+}
 inline bool boot(const char*root,const char*log){
  std::snprintf(logPath,sizeof logPath,"%s",log?log:"");
- ready=false;failed=false;HomeExit067::defer();
+ ready=false;failed=false;loose=false;HomeExit067::defer();
+ std::string base=root?root:"";if(!base.empty()&&base.back()!='/')base+='/';
+ const auto ops=looseOps();
+ // Build 082: once exported, ordinary files only; the native save is not touched.
+ if(LooseSaves082::exists(ops,base+LooseSaves082::Marker)){loose=true;ready=true;event("loose_mode");return true;}
  if(!router.configure(root))return false;
  controller.configure(nullptr,0,nullptr,nullptr);
  const auto loaded=controller.load(router.archive());
- if(loaded==NativeSave074::LoadResult::Loaded){nativeExists=true;durableRevision=router.archive().revision();}
+ if(loaded==NativeSave074::LoadResult::Loaded){
+  unsigned written=0;
+  if(LooseSaves082::exportArchive(router.archive(),base,ops,written)&&
+     LooseSaves082::writeMarker(ops,base,static_cast<unsigned long long>(router.archive().revision()),written)){
+   loose=true;ready=true;event("loose_exported",int(written));return true;
+  }
+  // Export failed: keep playing on the native save exactly as before.
+  event("loose_export_error",-(errno?errno:EIO));
+  nativeExists=true;durableRevision=router.archive().revision();
+ }
+ else if(loaded==NativeSave074::LoadResult::Missing&&LooseSaves082::writeMarker(ops,base,0,0)){
+  // No native save: the plain files already are the progress.
+  loose=true;ready=true;event("loose_fresh");return true;
+ }
  else if(loaded==NativeSave074::LoadResult::Missing){nativeExists=false;if(!importLegacy(root))return false;}
  else {event("load_error",controller.error());return false;}
  if(!router.activate()){event("invalid_archive",errno);return false;}

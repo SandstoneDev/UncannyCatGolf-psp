@@ -62,7 +62,7 @@ bool loadCosmicArt052(const char* executable,unsigned index) {
     if (index==CosmicFourteenthCourse)
         return loadVramAtlas045(cosmicGoals614,path("cosmic-goals-6_14.pak"),CosmicTailOffset046);
     santaSpritePath=path("cosmic-santa-6_15.pak");
-    return loadVramRaw045(path("cosmic-earthbound-6_15.bin"),CosmicEarthboundOffset045,CosmicEarthboundBytes045) &&
+    return loadEarthbound078(path("cosmic-earthbound-6_15.bin")) &&
            loadVramAtlas045(cosmicProps615,path("cosmic-props-6_15.pak"),SantaPropOffset) &&
            prepareSantaSprite052();
 }

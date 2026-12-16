@@ -13,6 +13,9 @@ bool virtualDirectory(const char* path);
 // recognized=false only when no descriptor exists (or path is ineligible).
 // Never falls back to an ordinary-file open; useful for raw kernel consumers.
 std::FILE* openVirtualOnly(const char* path,bool& recognized);
+// Build 078: an immutable plain asset file (no descriptor) read through the
+// bounded raw channel pool, so it never adds a kernel descriptor beyond it.
+std::FILE* openRawAsset(const char* path);
 unsigned liveFiles();
 unsigned peakFiles();
 unsigned rawOpenFiles();

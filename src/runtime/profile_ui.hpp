@@ -211,7 +211,7 @@ void updateProfiles(Flow& flow,uint32_t pressed,const char* log,const Game& game
     if (profileField==ProfileField::Title || profileField==ProfileField::Player) {
         const bool title=profileField==ProfileField::Title;
         profileError=!profileKeyboard.begin(title?profileTitle:profilePlayer,
-                           title?lang("Playthrough title","Название прохождения"):lang("Your name","Ваше имя"),
+                           title?lang("Playthrough title","Название"):lang("Your name","Твоё имя"),
                            russian());
     } else if (profileField==ProfileField::Chill && profileAvailableModifiers) {
         profileModifiers=CampaignMods::toggle(profileModifiers,profileModSelection.mod());
@@ -231,7 +231,7 @@ void drawProfiles(bool create,unsigned elapsedMs,unsigned scrollMs) {
         drawMenuTile(menu.tile,scrollMs);
         drawProfileGradient();
         if(profileDeleteMode) drawProfileDeletePart(0);
-        else localeText(lang("Select File to Play","Выбери сохранение"),272,1,0.96f,White,true);
+        else localeText(lang("Select File to Play","Выбери файл для игры"),272,1,0.96f,White,true);
         setTexture(GU_PSM_5650,ProfileArt::Size,512,profileArt.base);
         hudPatch({340,102,51,51,340,102});
         if(!profileDeleteMode)hudPatch({340,170,51,68,340,170});

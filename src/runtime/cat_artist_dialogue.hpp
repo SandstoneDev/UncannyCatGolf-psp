@@ -12,50 +12,50 @@ struct Lines { const Line* lines; unsigned count; };
 struct Option { Topic topic; const char* en; const char* ru; };
 
 inline constexpr Option Options[] = {
-    {Topic::Tutorial, "How to use Cat Artist", "Как рисовать"},
+    {Topic::Tutorial, "How to use Cat Artist", "Как быть Кото-художником"},
     {Topic::Costumes, "How the costumes work", "Как работают костюмы"},
-    {Topic::Tips, "How to get good at art", "Как стать художником"},
-    {Topic::Who, "Who you are", "Кто ты?"},
-    {Topic::Mean, "\"you smell\"", "«Ты воняешь»"},
-    {Topic::Save, "Save my art!", "Сохрани мой рисунок!"},
-    {Topic::NeverMind, "Never mind", "Ничего"},
-    {Topic::Exit, "Exit Cat Artist", "Выйти из «Кот-художник»"},
+    {Topic::Tips, "How to get good at art", "Как хорошо рисовать"},
+    {Topic::Who, "Who you are", "Кто ты"},
+    {Topic::Mean, "\"you smell\"", "\"Ты воняешь\""},
+    {Topic::Save, "Save my art!", "Сохрани мой арт!"},
+    {Topic::NeverMind, "Never mind", "Забей"},
+    {Topic::Exit, "Exit Cat Artist", "Выйти из Художника"},
 };
 
 inline constexpr Line TutorialLines[] = {
-    {"With Cat Artist, you can make silly drawings and use them as playable costumes.", "Здесь ты можешь рисовать забавные картинки и использовать их как игровые костюмы.", 5, 208, 80, 1000, 2000, false, 1, false},
-    {"This is the drawing board. Clicking here will put some paint down.", "Это холст. Нажми здесь, чтобы нанести краску.", 3, 320, 200, 1000, 2000, true, 1, true},
-    {"Here on the side are the brush options. You can pick between brush sizes, as well as switch between Draw and Erase mode.", "Сбоку настройки кисти. Можно выбрать размер, переключаться между кистью и ластиком.", 3, 300, 180, 1000, 2000, false, 1, false},
-    {"This is where you can pick a brush color. So many fun options...", "Здесь выбирают цвет кисти. Столько всего интересного…", 2, 300, 180, 0, 2000, false, 2, false},
-    {"Here's where you can select a backdrop to paint over. It can be totally blank, or a silly cat.", "Тут можно выбрать фон для рисунка. Пустой холст или забавный котик.", 3, 300, 410, 1000, 2000, false, 1, false},
-    {"And these are your costume slots to save your art in! If you want more info about that, ask me about costumes...", "А это ячейки костюмов для рисунков! Если хочешь узнать больше, спроси меня о костюмах…", 2, 300, 410, 0, 2000, false, 2, false},
+    {"With Cat Artist, you can make silly drawings and use them as playable costumes.", "С Кото-Художником ты можешь создавать глупенькие рисунки и использовать их в качестве костюма.", 5, 208, 80, 1000, 2000, false, 1, false},
+    {"This is the drawing board. Clicking here will put some paint down.", "Это холст. Нажми здесь, чтобы капнуть немного краски.", 3, 320, 200, 1000, 2000, true, 1, true},
+    {"Here on the side are the brush options. You can pick between brush sizes, as well as switch between Draw and Erase mode.", "Вот тут настройки кисточки. Ты можешь выбрать её размер, а ещё менять между Кисточкой и Ластиком.", 3, 300, 180, 1000, 2000, false, 1, false},
+    {"This is where you can pick a brush color. So many fun options...", "Здесь ты можешь выбрать цвет кисточки. Как много весёлых вариантов...", 2, 300, 180, 0, 2000, false, 2, false},
+    {"Here's where you can select a backdrop to paint over. It can be totally blank, or a silly cat.", "Тут ты можешь выбрать фон, чтобы красить поверх него. Он может быть пустой или в виде глупенького кота.", 3, 300, 410, 1000, 2000, false, 1, false},
+    {"And these are your costume slots to save your art in! If you want more info about that, ask me about costumes...", "А это слоты костюмов, куда можно сохранять рисунки! Если будет интересно, спроси меня о костюмах...", 2, 300, 410, 0, 2000, false, 2, false},
 };
 
 inline constexpr Line CostumesLines[] = {
-    {"Ok... so, have you seen the \"Copy Cat\" costume hanging out in the Villa?", "Так… Ты видел костюм Копикота на вилле?", 5, 208, 80, 0, 2000, false, 1, false},
-    {"That's our guy. He's gonna put on whatever you draw so that you can go out and see it on the field!", "Это наш парень. Он примерит всё, что ты нарисуешь, чтобы ты мог увидеть свой рисунок на поле!", 3, 360, 200, 1000, 2000, true, 1, true},
-    {"Whichever one of your three slots you have selected determines what appearance he will take.", "Его внешний вид зависит от того, какую из трёх ячеек ты выберешь.", 2, 300, 410, 1000, 2000, false, 1, false},
-    {"Speaking of appearance... the selection of cats you can choose for your backdrop are actually your costumes.", "Кстати о внешности… Коты, которых можно выбрать для фона, — это твои костюмы.", 0, 300, 410, 0, 2000, false, 1, false},
-    {"When you unlock any costume, you'll be able to come back here and draw over it to your heart's content.", "Откроешь новый костюм — возвращайся сюда и рисуй на нём сколько душе угодно.", 5, 410, 300, 1000, 2000, false, 1, false},
-    {"One last thing... always be sure to SAVE YOUR ART before exiting. Otherwise, nothing will change!", "И ещё… Всегда СОХРАНЯЙ РИСУНОК перед выходом. Иначе ничего не изменится!", 4, 410, 300, 0, 2000, false, 1, false},
+    {"Ok... so, have you seen the \"Copy Cat\" costume hanging out in the Villa?", "Так... Ты видел костюм Копикота на вилле?", 5, 208, 80, 0, 2000, false, 1, false},
+    {"That's our guy. He's gonna put on whatever you draw so that you can go out and see it on the field!", "Это наш челик. Он наденет всё, что ты нарисуешь, чтобы ты смог выгулять рисунок и увидеть его вживую!", 3, 360, 200, 1000, 2000, true, 1, true},
+    {"Whichever one of your three slots you have selected determines what appearance he will take.", "Какой из трёх слотов ты выберешь, определит, какой облик он возьмёт.", 2, 300, 410, 1000, 2000, false, 1, false},
+    {"Speaking of appearance... the selection of cats you can choose for your backdrop are actually your costumes.", "Говоря об облике... выбор котов, который тебе доступен в качестве фонов, на самом деле твои костюмы.", 0, 300, 410, 0, 2000, false, 1, false},
+    {"When you unlock any costume, you'll be able to come back here and draw over it to your heart's content.", "Когда ты откроешь очередной костюм, ты сможешь вернуться сюда и рисовать поверх него как угодно.", 5, 410, 300, 1000, 2000, false, 1, false},
+    {"One last thing... always be sure to SAVE YOUR ART before exiting. Otherwise, nothing will change!", "Ну и напоследок... не забывай СОХРАНЯТЬСЯ перед выходом. Иначе, ничего не изменится!", 4, 410, 300, 0, 2000, false, 1, false},
 };
 
 inline constexpr Line TipsLines[] = {
-    {"Oh! Sorry, I can't help you there... I'm still learning how to draw good, myself.", "Ой! Извини, тут я не помогу… Я и сам ещё только учусь хорошо рисовать.", 4, 208, 80, 0, 2000, false, 1, false},
-    {"But, it doesn't really matter how good you are, right? What matters is that you're having fun...", "Но ведь неважно, насколько хорошо ты рисуешь, правда? Главное, чтобы тебе было весело…", 3, 208, 80, 0, 2000, true, 1, false},
-    {"... and it's YOUR creation. I think, that means the world!", "…и это ТВОЁ творение. По-моему, это важнее всего!", 0, 208, 80, 0, 2000, false, 1, false},
+    {"Oh! Sorry, I can't help you there... I'm still learning how to draw good, myself.", "Ой! Прости, я тебе с этим не помогу... Я сама только учусь хорошо рисовать.", 4, 208, 80, 0, 2000, false, 1, false},
+    {"But, it doesn't really matter how good you are, right? What matters is that you're having fun...", "Но на самом деле не так важно, насколько ты хорош, верно? Важно то, что ты получаешь удовольствие...", 3, 208, 80, 0, 2000, true, 1, false},
+    {"... and it's YOUR creation. I think, that means the world!", "...и это ТВОЁ творение. Думаю, это очень много значит.", 0, 208, 80, 0, 2000, false, 1, false},
 };
 
 inline constexpr Line WhoLines[] = {
-    {"Oh, you wanna know who I am?", "О, хочешь узнать, кто я?", 4, 208, 80, 0, 2000, false, 1, false},
-    {"They call me Berry von Paintenprooble. They call me that because it is my name.", "Меня зовут Берри фон Пейнтенпрубл. Меня так зовут, потому что это моё имя.", 5, 208, 80, 0, 2000, false, 1, false},
-    {"I eat lots of yummy cookies and ride around the neighborhood in my scooter.", "Я ем много вкусного печенья и катаюсь по району на самокате.", 0, 208, 80, 0, 2000, false, 1, false},
-    {"One day I am going to have lots of money and be very famous and have a lot of friends.", "Когда-нибудь у меня будет много денег, я стану знаменитым и заведу много друзей.", 4, 350, 150, 1000, 2000, false, 1, false},
-    {"Yup... that's just my life. What can I say! Teehee...", "Ага… Вот такая у меня жизнь. Ну что тут сказать? Хи-хи…", 6, 350, 150, 2000, 2000, false, 1, false},
+    {"Oh, you wanna know who I am?", "О, хочешь узнать, кто я такая?", 4, 208, 80, 0, 2000, false, 1, false},
+    {"They call me Berry von Paintenprooble. They call me that because it is my name.", "Они зовут меня Ягодка фон Краскенбрубль. А зовут меня так, потому что это моё имя.", 5, 208, 80, 0, 2000, false, 1, false},
+    {"I eat lots of yummy cookies and ride around the neighborhood in my scooter.", "Я кушаю много вкусных печенек и катаюсь по округе на своём самокате.", 0, 208, 80, 0, 2000, false, 1, false},
+    {"One day I am going to have lots of money and be very famous and have a lot of friends.", "Однажды я заработаю очень много деняк, буду очень популярной, а ещё у меня будет много друзей.", 4, 350, 150, 1000, 2000, false, 1, false},
+    {"Yup... that's just my life. What can I say! Teehee...", "Агась... Вот так и живу. Что ещё сказать! Хи-хи...", 6, 350, 150, 2000, 2000, false, 1, false},
 };
 
 inline constexpr Line MeanLines[] = {
-    {"Hey! You're not exactly a sniff-fest, yourself!", "Эй! Да ты и сам не очень-то благоухаешь!", 4, 208, 80, 0, 2000, false, 1, false},
+    {"Hey! You're not exactly a sniff-fest, yourself!", "Слыыыыыыышь! Сам-то не фиалками пахнешь!", 4, 208, 80, 0, 2000, false, 1, false},
 };
 
 inline constexpr Line SaveLines[] = {
@@ -63,15 +63,15 @@ inline constexpr Line SaveLines[] = {
 };
 
 inline constexpr Line ExitLines[] = {
-    {"Bye bye! Come back soon.", "Пока-пока! Заходи ещё.", 6, 208, 80, 0, 1000, false, 1, false},
+    {"Bye bye! Come back soon.", "Пока-пока! Возвращайся поскорее.", 6, 208, 80, 0, 1000, false, 1, false},
 };
 
 inline constexpr Line GreetLines[] = {
-    {"Welcome to Cat Artist! If you need something, just click on me for help.", "Добро пожаловать в «Кот-художник»! Если нужна помощь, просто нажми на меня.", 6, 208, 80, 0, 1000, false, 1, false},
+    {"Welcome to Cat Artist! If you need something, just click on me for help.", "Приветствую в Кото-художнике! Если что-то понадобится, просто кликни на меня.", 6, 208, 80, 0, 1000, false, 1, false},
 };
 
 inline constexpr Line CheckLines[] = {
-    {"Hi hi! What's up?", "Привет-привет! Что случилось?", 6, 208, 80, 0, 1000, false, 1, false},
+    {"Hi hi! What's up?", "Прив прив! Как дела?", 6, 208, 80, 0, 1000, false, 1, false},
 };
 
 inline constexpr Lines get(Topic topic) {

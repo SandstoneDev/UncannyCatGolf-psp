@@ -56,7 +56,6 @@ void drawCosmicCloud053(unsigned tick,uint32_t shade) {
     sceGuClutMode(GU_PSM_8888,0,255,0);
     sceGuClutLoad(32,cosmicSkyPalette613);
     sceGuTexImage(0,512,512,512,vram045(CosmicEarthboundOffset045));
-    sceGuTexFlush();
     sceGuTexWrap(GU_REPEAT,GU_REPEAT);
     sceGuTexFilter(GU_LINEAR,GU_LINEAR);
     auto* v=static_cast<TextureVertex*>(sceGuGetMemory(2*sizeof(TextureVertex)));
@@ -79,7 +78,6 @@ void drawCosmicGlass053(const LiveResultArt::Slot& slot,float angle,unsigned tic
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,w,h,tile.pitch,image.pixels);
-        sceGuTexFlush();
         constexpr unsigned Step=20;
         const unsigned cols=(tile.width+Step-1)/Step,rows=(tile.height+Step-1)/Step,count=2*(cols+1);
         auto* mesh=static_cast<TextureVertex*>(sceGuGetMemory(rows*count*sizeof(TextureVertex)));
@@ -125,7 +123,6 @@ void drawCosmicRainbow053(unsigned tick) {
     sceGuClutMode(GU_PSM_8888,0,255,0);
     sceGuClutLoad(1,palette);
     sceGuTexImage(0,512,512,512,vram045(CosmicRainbowOffset053));
-    sceGuTexFlush();
     constexpr unsigned Rows=14,Cols=14,Count=2*(Cols+1);
     auto* mesh=static_cast<TextureVertex*>(sceGuGetMemory(Rows*Count*sizeof(TextureVertex)));
     for (unsigned row=0;row<Rows;++row) {

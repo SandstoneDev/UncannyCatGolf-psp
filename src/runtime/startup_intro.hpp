@@ -74,7 +74,7 @@ inline void draw(unsigned elapsedMs) {
         const float y=96+row*23;
         if (state.row==row) frame(42,y-2,324,23,true);
         const char* label=row==0?tr("Master Volume:","Общая громкость:"):
-            row==1?tr("Music Volume:","Громкость музыки:"):tr("SFX Volume:","Громкость звуков:");
+            row==1?tr("Music Volume:","Громкость музыки:"):tr("SFX Volume:","Громкость эффектов:");
         localeText(label,48,y,.66f,White,false,151,true);
         const unsigned value=row==0?state.values.master:row==1?state.values.music:state.values.sounds;
         if (artReady) {

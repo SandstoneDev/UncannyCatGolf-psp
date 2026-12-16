@@ -76,7 +76,6 @@ void drawCosmicSky613(unsigned tick) {
     sceGuClutMode(GU_PSM_8888,0,255,0);
     sceGuClutLoad(32,cosmicSkyPalette613);
     sceGuTexImage(0,Side,Side,Side,vram045(CosmicEarthboundOffset045));
-    sceGuTexFlush();
     sceGuTexWrap(GU_REPEAT,GU_REPEAT);
     sceGuTexFilter(GU_LINEAR,GU_LINEAR);
     auto* vertices=static_cast<TextureVertex*>(sceGuGetMemory(2*sizeof(TextureVertex)));

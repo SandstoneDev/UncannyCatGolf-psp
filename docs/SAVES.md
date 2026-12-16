@@ -1,21 +1,31 @@
 # Save data / Сохранения
 
-Progress is read and written through the native PSP Saved Data Utility:
-`PSP/SAVEDATA/UCGP00054GAME`. This single XMB entry contains all eight game profiles and shared unlocks, rewards, quest state, costumes and Endless records. EBOOT and ISO share it.
+Since RC22 progress is stored again as ordinary files beside the game, in `PSP/GAME/UCG054` (the folder of `EBOOT.PBP`): profiles (`profile-0N.*`), shared unlocks (`world-state.cfg.*`, `gifts.cfg.*`, `costume.cfg.*`, `endless*.cfg.*`, `editor-*.cfg.*`), settings, artwork and custom levels. This is the layout of RC17/RC18. The PSP Saved Data Utility is no longer used for progress.
 
-The first launch imports the previous loose progress only when no native entry exists. An unreadable or corrupt native entry is reported, never replaced by empty progress. Once native data is valid, it is authoritative. Old loose files and per-profile XMB mirrors remain recovery copies; the new game does not update them. Keep a backup when upgrading or downgrading: RC17/RC18 cannot read the new shared native entry.
+**Upgrading from RC18–RC21 (native save).** On the first launch RC22 reads the native entry `PSP/SAVEDATA/UCGP00054GAME` and writes every file it holds into `PSP/GAME/UCG054`. Each file is written to a temporary name, compared byte for byte, put in place and compared again; only then is `saves-loose082.flag` written. From then on the native entry is never read or written: it stays on the memory card as a backup. If the conversion fails, no marker is written, the game keeps using the native save as in RC21, and the conversion is retried on the next launch. Without a native entry the ordinary files already are the progress.
 
-Settings, player artwork and custom levels remain ordinary configuration/user-content files in `PSP/GAME/UCG054`. They are not campaign progress. Copy them separately when moving the entire installation.
+**Upgrading from RC17 or earlier.** Nothing to convert: the files in `PSP/GAME/UCG054` are used directly.
 
-The optional native 100% download is separate from both game archives. It replaces the whole shared entry, including every profile. Its profile 07 and shared unlocks are generated; its scores are not claimed as natural records. See its included README for the disclosed completion markers.
+**Updating the game.** Extract the new archive over `PSP/GAME/UCG054`. The archive contains no progress, settings or `saves-loose082.flag`, so they stay.
+
+**Going back to RC18–RC21.** Those builds read only the native entry, which RC22 no longer updates: progress made in RC22 is not visible there. Back up `PSP/GAME/UCG054` before switching versions.
+
+**Moving to another memory card.** Copy the whole `PSP/GAME/UCG054` folder. `PSP/SAVEDATA/UCGP00054GAME` is needed only if it has not been converted yet.
+
+The optional 100% save is a separate download of ordinary files for slot 07 and the shared unlocks. Launch RC22 once before installing it, so that a native save is converted first. See its README.
 
 ## Русский
 
-Прогресс читается и записывается через нативную систему сохранений PSP:
-`PSP/SAVEDATA/UCGP00054GAME`. В одной записи меню PSP хранятся все восемь профилей и общие открытия, награды, задания, костюмы и результаты Endless. ISO и EBOOT используют эту запись совместно.
+Начиная с RC22 прогресс снова хранится обычными файлами рядом с игрой, в `PSP/GAME/UCG054` (папке `EBOOT.PBP`): профили (`profile-0N.*`), общие открытия (`world-state.cfg.*`, `gifts.cfg.*`, `costume.cfg.*`, `endless*.cfg.*`, `editor-*.cfg.*`), настройки, рисунки и свои уровни. Так было в RC17/RC18. Системная утилита сохранений PSP для прогресса больше не используется.
 
-При первом запуске старый прогресс переносится только при отсутствии нативного сейва. Повреждённый или недоступный сейв не заменяется пустым. После успешной загрузки нативный сейв становится основным. Старые файлы прогресса и прежние записи отдельных профилей остаются резервными копиями и больше не обновляются. При обновлении или откате сохраняйте резервную копию: RC17/RC18 не читают новый общий сейв.
+**Обновление с RC18–RC21 (нативный сейв).** При первом запуске RC22 читает нативную запись `PSP/SAVEDATA/UCGP00054GAME` и записывает все её файлы в `PSP/GAME/UCG054`. Каждый файл пишется под временным именем, сверяется побайтно, ставится на место и сверяется ещё раз; только после этого создаётся `saves-loose082.flag`. Дальше нативная запись не читается и не пишется — она остаётся на карте резервной копией. Если перенос не удался, маркер не пишется, игра продолжает работать с нативным сейвом, как RC21, и повторит перенос при следующем запуске. Если нативной записи нет, прогрессом сразу считаются обычные файлы.
 
-Настройки, рисунки игрока и созданные уровни остаются обычными файлами в `PSP/GAME/UCG054`. При переносе всей установки копируйте их отдельно.
+**Обновление с RC17 и раньше.** Переносить нечего: файлы в `PSP/GAME/UCG054` используются сразу.
 
-Необязательный нативный сейв 100% скачивается отдельно. Он заменяет всю общую запись со всеми профилями. Профиль 07 и общие открытия сгенерированы; рекорды естественного прохождения не заявляются. Подробности о маркерах завершения указаны в его README.
+**Обновление игры.** Распакуйте новый архив поверх `PSP/GAME/UCG054`. В архиве нет прогресса, настроек и `saves-loose082.flag`, они остаются.
+
+**Возврат на RC18–RC21.** Эти версии читают только нативную запись, которую RC22 больше не обновляет: прогресс, набранный в RC22, там не появится. Перед сменой версии сохраните копию `PSP/GAME/UCG054`.
+
+**Перенос на другую карту.** Скопируйте всю папку `PSP/GAME/UCG054`. `PSP/SAVEDATA/UCGP00054GAME` нужна, только если перенос ещё не выполнялся.
+
+Необязательный сейв 100% — отдельная загрузка обычных файлов для слота 07 и общих открытий. Перед установкой один раз запустите RC22, чтобы нативный сейв успел перенестись. Подробности — в его README.

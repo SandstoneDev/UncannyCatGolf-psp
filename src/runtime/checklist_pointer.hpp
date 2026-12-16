@@ -51,7 +51,7 @@ void layoutChecklist() {
         switch(source.kind) {
         case 0: item.height=source.value; break;
         case 1: item.sprite=header->sprite; item.height=header->height; break;
-        case 2: item.sprite=129+source.value; item.height=locale?25:22; break;
+        case 2: item.sprite=129+source.value; item.height=VillaChecklistArt::SectionHeights[locale]; break;
         case 3:
             item.sprite=source.value*3+states[source.value];
             item.height=VillaChecklistArt::Rows[locale][source.value][states[source.value]].height;

@@ -169,10 +169,10 @@ inline void draw(unsigned choice){
   patch({0,0,int16_t(frame.w),int16_t(frame.h),0,0},ViewX+frame.x,frame.y);
  }else{
   rectangle(ViewX+165,91,215,153,GU_RGBA(24,15,40,255));
-  for(unsigned row=0;row<3;++row){rectangle(ViewX+170,98+49*row,205,43,GU_RGBA(row==choice?92:45,57,119,255));localeText(row==0?lang("Main Game","ÑIÑsÑÇÑpÑÑÑé"):row==1?lang("Endless Shuffle","ÑAÑuÑÉÑ{ÑÄÑ~ÑuÑâÑ~ÑçÑz ÑÇÑpÑxÑqÑÇÑÄÑÉ"):lang("Custom Levels","ÑQÑuÑtÑpÑ{ÑÑÑÄÑÇ ÑÖÑÇÑÄÑrÑ~ÑuÑz"),272,111+49*row,.76f,row==choice?Gold:White,true,196,true);}
+  for(unsigned row=0;row<3;++row){rectangle(ViewX+170,98+49*row,205,43,GU_RGBA(row==choice?92:45,57,119,255));localeText(row==0?lang("Main Game","–ò–≥—Ä–∞—Ç—å"):row==1?lang("Endless Shuffle","–ë–µ—Å–∫–æ–Ω–µ—á–Ω—ã–π –∑–∞–º–µ—Å"):lang("Custom Levels","–°–≤–æ–∏ —É—Ä–æ–≤–Ω–∏"),272,111+49*row,.76f,row==choice?Gold:White,true,196,true);}
  }
  if(choice!=2)requestError=false;
- if(requestError)localeText(lang("Could not open editor module","ÑNÑu ÑÖÑtÑpÑ|ÑÄÑÉÑé ÑÄÑÑÑ{ÑÇÑçÑÑÑé ÑÇÑuÑtÑpÑ{ÑÑÑÄÑÇ"),272,252,.58f,Gold,true,230,true);
+ if(requestError)localeText(lang("Could not open editor module","–ù–µ —É–¥–∞–ª–æ—Å—å –æ—Ç–∫—Ä—ã—Ç—å —Ä–µ–¥–∞–∫—Ç–æ—Ä"),272,252,.58f,Gold,true,230,true);
 }
 inline bool request(unsigned profile,const char*log){
  if(!available()||profile>=Profiles::Count)return false;
@@ -200,9 +200,9 @@ inline void launchFailure(int code){
  initializeGraphics();bool released=false;
  while(running.load(std::memory_order_relaxed)&&!HomeExit067::exitRequested()){
   beginFrame();rectangle(0,0,Width,Height,GU_RGBA(24,15,40,255));
-  localeText(lang("Could not open the level editor","ÑNÑu ÑÖÑtÑpÑ|ÑÄÑÉÑé ÑÄÑÑÑ{ÑÇÑçÑÑÑé ÑÇÑuÑtÑpÑ{ÑÑÑÄÑÇ ÑÖÑÇÑÄÑrÑ~ÑuÑz"),204,91,.88f,Gold,true,430,true);
+  localeText(lang("Could not open the level editor","–ù–µ —É–¥–∞–ª–æ—Å—å –æ—Ç–∫—Ä—ã—Ç—å —Ä–µ–¥–∞–∫—Ç–æ—Ä —É—Ä–æ–≤–Ω–µ–π"),204,91,.88f,Gold,true,430,true);
   char value[40];std::snprintf(value,sizeof value,"0x%08X",unsigned(code));localeText(value,204,133,.8f,White,true);
-  localeText(lang("Circle: exit","ÑKÑÇÑÖÑs: ÑrÑçÑáÑÄÑt"),204,185,.8f,White,true);
+  localeText(lang("Circle: exit","–ö—Ä—É–≥: –≤—ã—Ö–æ–¥"),204,185,.8f,White,true);
   endFrame();sceDisplayWaitVblankStart();sceGuSwapBuffers();
   SceCtrlData pad{};sceCtrlPeekBufferPositive(&pad,1);if(released&&(pad.Buttons&(PSP_CTRL_CIRCLE|PSP_CTRL_TRIANGLE)))break;if(!pad.Buttons)released=true;
  }

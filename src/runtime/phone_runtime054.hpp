@@ -300,7 +300,7 @@ void draw() {
             patch(Art::Next,ViewX+136+Art::Next.x,Art::Next.y);
         }
     }
-    localeText(state==State::Calling?lang("CALLING…","ВЫЗОВ…"):number,323,36,0.84f,GU_RGBA(0,45,59,255),true,98,true);
+    localeText(state==State::Calling?lang("CALLING…","ЗВОНИМ..."):number,323,36,0.84f,GU_RGBA(0,45,59,255),true,98,true);
     if (state==State::Talking) drawText(text(),136+Art::DialogueText.x,Art::DialogueText.y);
     localeText("○",177,10,0.65f);
     endFrame();

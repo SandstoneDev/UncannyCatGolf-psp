@@ -40,26 +40,26 @@ struct Row {
     bool available;
 };
 
-constexpr Text ChecklistTitle{"Villa Checklist", "Список задач виллы"};
+constexpr Text ChecklistTitle{"Villa Checklist", "Дачный чеклист"};
 constexpr Text ChecklistHeader{
     "This is the objectives board! Complete tasks to fill up your Summer Villa with more residents and trinkets!",
-    "Выполняйте задания, чтобы на летней вилле появлялись новые жители и вещи!"};
-constexpr Text UnlockPrefix{"TO UNLOCK...", "КАК ОТКРЫТЬ..."};
+    "Это доска с целями! Заверши задания, чтобы наполнить Летнюю дачу новыми посетителями и плюшкамм!"};
+constexpr Text UnlockPrefix{"TO UNLOCK...", "ДЛЯ ЭТОГО..."};
 constexpr Text SectionTitles[] = {
-    {"Minigames and Extras", "Мини-игры и бонусы"},
+    {"Minigames and Extras", "Мини-игры и дополнения"},
     {"Costumes", "Костюмы"},
     {"Main Game", "Основная игра"},
 };
 
-constexpr Text ClearTutorial{"Make it through World 0.", "Пройдите мир 0."};
-constexpr Text ClearGolfCentral{"Make it through World 1.", "Пройдите мир 1."};
-constexpr Text ClearGlowstick{"Make it through World 2.", "Пройдите мир 2."};
-constexpr Text ClearChuckle{"Make it through World 3.", "Пройдите мир 3."};
-constexpr Text ClearFrontier{"Make it through World 4.", "Пройдите мир 4."};
-constexpr Text ClearUnknown{"Complete a certain world.", "Пройдите один из миров."};
-constexpr Text PeakTutorial{"Show mastery of World 0.", "Получите PEAK на всех лунках мира 0."};
-constexpr Text PeakUnknownGlowstick{"Peak a certain level in World 2.", "Получите PEAK на одной из лунок мира 2."};
-constexpr Text PeakUnknownFrontier{"Peak a certain level in World 4.", "Получите PEAK на одной из лунок мира 4."};
+constexpr Text ClearTutorial{"Make it through World 0.", "Пройди Мир 0."};
+constexpr Text ClearGolfCentral{"Make it through World 1.", "Пройди Мир 1."};
+constexpr Text ClearGlowstick{"Make it through World 2.", "Пройди Мир 2."};
+constexpr Text ClearChuckle{"Make it through World 3.", "Пройди Мир 3."};
+constexpr Text ClearFrontier{"Make it through World 4.", "Пройди Мир 4."};
+constexpr Text ClearUnknown{"Complete a certain world.", "Пройди кое-какой мир."};
+constexpr Text PeakTutorial{"Show mastery of World 0.", "Покажи мастерство в Мире 0."};
+constexpr Text PeakUnknownGlowstick{"Peak a certain level in World 2.", "Чотко пройди кое-какой уровень в Мире 2."};
+constexpr Text PeakUnknownFrontier{"Peak a certain level in World 4.", "Чотко пройди кое-какой уровень в Мире 4."};
 
 // Windows 1.0.3b: res://assetsNEW/scenes/game/menus/extras/house_list.tscn
 // PCK: .godot/exported/133200997/export-324d2a6b052e3032c5d59a8694276724-house_list.scn
@@ -67,94 +67,94 @@ constexpr Text PeakUnknownFrontier{"Peak a certain level in World 4.", "Полу
 // English strings: res://assetsNEW/translations/UCG_T.csv (UCG_T.en.translation in PCK).
 // The original CSV leaves these Russian entries empty. Use PSP translations for the checklist.
 constexpr Row Rows[] = {
-    {Id::Villa, Section::Extras, "extra_costumes", {"Summer Villa", "Летняя вилла"},
+    {Id::Villa, Section::Extras, "extra_costumes", {"Summer Villa", "Летняя дача"},
      ClearTutorial, {}, Id::Count, false, true},
-    {Id::CatArtist, Section::Extras, "extra_catartist", {"Cat Artist", "Кот-художник"},
+    {Id::CatArtist, Section::Extras, "extra_catartist", {"Cat Artist", "Кото-художник"},
      PeakTutorial, {}, Id::Villa, false, false},
-    {Id::Phone, Section::Extras, "extra_mystery_phone", {"Mystery Phone", "Таинственный телефон"},
+    {Id::Phone, Section::Extras, "extra_mystery_phone", {"Mystery Phone", "Загадочный телефон"},
      ClearGolfCentral, {}, Id::Count, false, false},
-    {Id::Meowls, Section::Extras, "minigame_meowl", {"Meowls", "Meowls"},
+    {Id::Meowls, Section::Extras, "minigame_meowl", {"Meowls", "Совокоты"},
      ClearGolfCentral, {}, Id::Count, true, false},
     {Id::UncannyDash, Section::Extras, "minigame_uncannydash", {"UNCANNY_DASH", "UNCANNY_DASH"},
      ClearGlowstick, {}, Id::Phone, true, false},
-    {Id::BortBash, Section::Extras, "minigame_bartbash", {"Bort Bash", "Bort Bash"},
+    {Id::BortBash, Section::Extras, "minigame_bartbash", {"Bort Bash", "Бой с Бортами"},
      ClearChuckle, {}, Id::UncannyDash, true, false},
-    {Id::SoundTest, Section::Extras, "extra_sound_test", {"Sound Test", "Музыкальный проигрыватель"},
+    {Id::SoundTest, Section::Extras, "extra_sound_test", {"Sound Test", "Тест звука"},
      ClearFrontier, {}, Id::BortBash, false, false},
 
-    {Id::Copycat, Section::Costumes, "costume_copycat", {"Copy Cat", "Кот-копирка"},
+    {Id::Copycat, Section::Costumes, "costume_copycat", {"Copy Cat", "КопиКот"},
      PeakTutorial, {}, Id::CatArtist, true, false},
-    {Id::MsCanny, Section::Costumes, "costume_ms_canny", {"Ms. Canny", "Мисс Кэнни"},
-     {"Show mastery of World 1.", "Получите PEAK на всех лунках мира 1."}, {}, Id::Phone, false, false},
-    {Id::Retro, Section::Costumes, "costume_retro", {"Retro Canny", "Ретро Кэнни"},
-     {"Show mastery of World 2.", "Получите PEAK на всех лунках мира 2."}, {}, Id::UncannyDash, false, false},
-    {Id::Dog, Section::Costumes, "costume_dog", {"Shiver Dog", "Дрожащий пёс"},
-     {"Show mastery of World 3.", "Получите PEAK на всех лунках мира 3."}, {}, Id::BortBash, false, false},
+    {Id::MsCanny, Section::Costumes, "costume_ms_canny", {"Ms. Canny", "Мисс Чуткая"},
+     {"Show mastery of World 1.", "Покажи мастерство в Мире 1."}, {}, Id::Phone, false, false},
+    {Id::Retro, Section::Costumes, "costume_retro", {"Retro Canny", "Ретро Чуткий"},
+     {"Show mastery of World 2.", "Покажи мастерство в Мире 2."}, {}, Id::UncannyDash, false, false},
+    {Id::Dog, Section::Costumes, "costume_dog", {"Shiver Dog", "Пёс-трясун"},
+     {"Show mastery of World 3.", "Покажи мастерство в Мире 3."}, {}, Id::BortBash, false, false},
     {Id::Veteran, Section::Costumes, "costume_veteran", {"TD Veteran", "Ветеран TD"},
-     {"Show mastery of World 4.", "Получите PEAK на всех лунках мира 4."}, {}, Id::SoundTest, false, false},
-    {Id::Cannydigo, Section::Costumes, "costume_cannydigo", {"Cannydigo", "Кэннидиго"},
-     {"Show mastery of World 5.", "Получите PEAK на всех лунках мира 5."}, {}, Id::Panic, true, false},
+     {"Show mastery of World 4.", "Покажи мастерство в Мире 4."}, {}, Id::SoundTest, false, false},
+    {Id::Cannydigo, Section::Costumes, "costume_cannydigo", {"Cannydigo", "Чуткидиго"},
+     {"Show mastery of World 5.", "Покажи мастерство в Мире 5."}, {}, Id::Panic, true, false},
     {Id::Rainbow, Section::Costumes, "costume_rainbow", {"The Rainbow", "Радуга"},
-     {"Show mastery of World P.", "Получите PEAK на всех лунках мира P."}, {}, Id::Buddy, true, false},
+     {"Show mastery of World P.", "Покажи мастерство в Мире P."}, {}, Id::Buddy, true, false},
     {Id::Wires, Section::Costumes, "costume_wires", {"Wires", "Провода"},
-     {"Collect 100 canny prisms.", "Соберите 100 призм Кэнни."}, {}, Id::Count, true, false},
+     {"Collect 100 canny prisms.", "Собери 100 чутких призм."}, {}, Id::Count, true, false},
     {Id::Bingus, Section::Costumes, "costume_bingus", {"Bingus", "Бингус"},
-     {"Collect 150 canny prisms.", "Соберите 150 призм Кэнни."}, {}, Id::Wires, true, false},
+     {"Collect 150 canny prisms.", "Собери 150 чутких призм."}, {}, Id::Wires, true, false},
     {Id::Minnie, Section::Costumes, "costume_minnie", {"Minnie", "Минни"},
-     {"Collect 200 canny prisms.", "Соберите 200 призм Кэнни."}, {}, Id::Bingus, true, false},
+     {"Collect 200 canny prisms.", "Собери 200 чутких призм."}, {}, Id::Bingus, true, false},
     {Id::Robert, Section::Costumes, "costume_robert", {"Robert", "Роберт"},
-     {"Collect 250 canny prisms.", "Соберите 250 призм Кэнни."}, {}, Id::Minnie, true, false},
+     {"Collect 250 canny prisms.", "Собери 250 чутких призм."}, {}, Id::Minnie, true, false},
     {Id::Rudy, Section::Costumes, "costume_rudy", {"Rudy", "Руди"},
-     {"Collect 300 canny prisms.", "Соберите 300 призм Кэнни."}, {}, Id::Robert, true, false},
-    {Id::Ploobie, Section::Costumes, "costume_ploobie", {"Ploobie", "Плуби"},
-     {"Collect 325 canny prisms.", "Соберите 325 призм Кэнни."}, {}, Id::Rudy, true, false},
-    {Id::Pig, Section::Costumes, "costume_pig", {"Pig", "Свинка"},
-     {"Collect 375 canny prisms.", "Соберите 375 призм Кэнни."}, {}, Id::Ploobie, true, false},
+     {"Collect 300 canny prisms.", "Собери 300 чутких призм."}, {}, Id::Robert, true, false},
+    {Id::Ploobie, Section::Costumes, "costume_ploobie", {"Ploobie", "Плююби"},
+     {"Collect 325 canny prisms.", "Собери 325 чутких призм."}, {}, Id::Rudy, true, false},
+    {Id::Pig, Section::Costumes, "costume_pig", {"Pig", "Хрюша"},
+     {"Collect 375 canny prisms.", "Собери 375 чутких призм."}, {}, Id::Ploobie, true, false},
     {Id::Chen, Section::Costumes, "costume_chen", {"Chen", "Чен"},
-     {"Collect 400 canny prisms.", "Соберите 400 призм Кэнни."}, {}, Id::Pig, true, false},
+     {"Collect 400 canny prisms.", "Собери 400 чутких призм."}, {}, Id::Pig, true, false},
     {Id::Swag, Section::Costumes, "costume_swag", {"Swag", "Свэг"},
-     {"Collect 450 canny prisms.", "Соберите 450 призм Кэнни."}, {}, Id::Chen, true, false},
+     {"Collect 450 canny prisms.", "Собери 450 чутких призм."}, {}, Id::Chen, true, false},
     {Id::Arleling, Section::Costumes, "costume_arleling", {"Arleling", "Арлелинг"},
-     {"Collect 500 canny prisms.", "Соберите 500 призм Кэнни."}, {}, Id::Swag, true, false},
-    {Id::True, Section::Costumes, "costume_true", {"True...", "Правда..."},
-     {"Collect 525 canny prisms.", "Соберите 525 призм Кэнни."}, {}, Id::Arleling, true, false},
-    {Id::King, Section::Costumes, "costume_king", {"King Canny", "Король Кэнни"},
-     {"Become a TRUE champion.", "Станьте НАСТОЯЩИМ чемпионом."}, {}, Id::True, true, false},
-    {Id::Catfish, Section::Costumes, "costume_catfish", {"Catfish", "Сом"},
-     {"Master eternity.", "Покорите вечность."}, {}, Id::Endless, true, false},
+     {"Collect 500 canny prisms.", "Собери 500 чутких призм."}, {}, Id::Swag, true, false},
+    {Id::True, Section::Costumes, "costume_true", {"True...", "Истина..."},
+     {"Collect 525 canny prisms.", "Собери 525 чутких призм."}, {}, Id::Arleling, true, false},
+    {Id::King, Section::Costumes, "costume_king", {"King Canny", "Король Чуткий"},
+     {"Become a TRUE champion.", "Стань НАСТОЯЩИМ чемпионом."}, {}, Id::True, true, false},
+    {Id::Catfish, Section::Costumes, "costume_catfish", {"Catfish", "Catfish (ето сом)"},
+     {"Master eternity.", "Постигни вечность."}, {}, Id::Endless, true, false},
     {Id::Builder, Section::Costumes, "costume_builder", {"Hard Hat", "Каска"},
-     {"Clear the example custom world.", "Пройдите пример пользовательского мира."}, {}, Id::Editor, true, false},
-    {Id::Nothing, Section::Costumes, "costume_nothing", {"Nothing", "Ничто"},
-     {"Solve the maze...", "Разгадайте загадку лабиринта..."}, {}, Id::Nothing, true, false},
+     {"Clear the example custom world.", "Пройди Example World."}, {}, Id::Editor, true, false},
+    {Id::Nothing, Section::Costumes, "costume_nothing", {"Nothing", "Ничего"},
+     {"Solve the maze...", "Разгадай лабиринт..."}, {}, Id::Nothing, true, false},
 
-    {Id::PeakHunter, Section::Main, "game_peak_hunter", {"Peak Hunter", "Охотник за PEAK"},
+    {Id::PeakHunter, Section::Main, "game_peak_hunter", {"Peak Hunter", "Чоткий охотник"},
      ClearFrontier, ClearUnknown, Id::Count, true, false},
-    {Id::Endless, Section::Main, "mode_endless", {"Endless Shuffle", "Бесконечное перемешивание"},
+    {Id::Endless, Section::Main, "mode_endless", {"Endless Shuffle", "Бесконечный замес"},
      ClearFrontier, ClearUnknown, Id::Count, true, false},
-    {Id::Editor, Section::Main, "mode_editor", {"Custom Levels", "Пользовательские уровни"},
+    {Id::Editor, Section::Main, "mode_editor", {"Custom Levels", "Свои уровни"},
      ClearFrontier, ClearUnknown, Id::Count, true, false},
-    {Id::Chill, Section::Main, "mod_easy_mode", {"Chill Mode", "Режим отдыха"},
+    {Id::Chill, Section::Main, "mod_easy_mode", {"Chill Mode", "Режим расслабона"},
      ClearTutorial, {}, Id::Count, false, true},
     {Id::Panic, Section::Main, "mod_hard_mode", {"Panic Mode", "Режим паники"},
-     {"Make it through World 5.", "Пройдите мир 5."}, {}, Id::Robert, true, false},
-    {Id::Buddy, Section::Main, "mod_buddy", {"Little Buddy", "Маленький друг"},
-     {"Make it through World P.", "Пройдите мир P."}, ClearUnknown, Id::Panic, true, false},
+     {"Make it through World 5.", "Пройди Мир 5."}, {}, Id::Robert, true, false},
+    {Id::Buddy, Section::Main, "mod_buddy", {"Little Buddy", "Приятель"},
+     {"Make it through World P.", "Пройди Мир P."}, ClearUnknown, Id::Panic, true, false},
     {Id::Parry, Section::Main, "mod_parry", {"Parry", "Парирование"},
-     {"Peak level 2-16.", "Получите PEAK на лунке 2-16."}, {}, Id::UncannyDash, false, false},
-    {Id::Jumpy, Section::Main, "mod_jumpy", {"Jumpy", "Прыгучесть"},
-     {"Peak level 2-10.", "Получите PEAK на лунке 2-10."}, PeakUnknownGlowstick, Id::UncannyDash, false, false},
-    {Id::Burst, Section::Main, "mod_burst", {"Burst", "Всплеск"},
-     {"Peak level 3-8.", "Получите PEAK на лунке 3-8."}, {}, Id::BortBash, false, false},
-    {Id::Dizzy, Section::Main, "mod_dizzy", {"Dizzy", "Головокружение"},
-     {"Peak level 4-6.", "Получите PEAK на лунке 4-6."}, PeakUnknownFrontier, Id::Panic, false, false},
-    {Id::Sticky, Section::Main, "mod_sticky", {"Sticky", "Липкость"},
-     {"Clear 50 levels in endless mode.", "Пройдите 50 лунок в бесконечном режиме."}, {}, Id::Endless, false, false},
+     {"Peak level 2-16.", "Чотко пройди уровень 2-16."}, {}, Id::UncannyDash, false, false},
+    {Id::Jumpy, Section::Main, "mod_jumpy", {"Jumpy", "Прыгун"},
+     {"Peak level 2-10.", "Чотко пройди уровень 2-10."}, PeakUnknownGlowstick, Id::UncannyDash, false, false},
+    {Id::Burst, Section::Main, "mod_burst", {"Burst", "Рывок"},
+     {"Peak level 3-8.", "Чотко пройди уровень 3-8."}, {}, Id::BortBash, false, false},
+    {Id::Dizzy, Section::Main, "mod_dizzy", {"Dizzy", "Пьяненький"},
+     {"Peak level 4-6.", "Чотко пройди уровень 4-6."}, PeakUnknownFrontier, Id::Panic, false, false},
+    {Id::Sticky, Section::Main, "mod_sticky", {"Sticky", "Липучка"},
+     {"Clear 50 levels in endless mode.", "Пройди 50 уровней в Замесе."}, {}, Id::Endless, false, false},
     {Id::Missiles, Section::Main, "mod_missiles", {"Missile Strike", "Ракетный удар"},
-     {"Clear 100 levels in endless mode.", "Пройдите 100 лунок в бесконечном режиме."}, {}, Id::Sticky, true, false},
+     {"Clear 100 levels in endless mode.", "Пройди 100 уровней в Замесе."}, {}, Id::Sticky, true, false},
     {Id::Telekinesis, Section::Main, "mod_telekinesis", {"Telekinesis", "Телекинез"},
-     {"Clear 150 levels in endless mode.", "Пройдите 150 лунок в бесконечном режиме."}, {}, Id::Missiles, true, false},
+     {"Clear 150 levels in endless mode.", "Пройди 150 уровней в Замесе."}, {}, Id::Missiles, true, false},
     {Id::Godmode, Section::Main, "mod_god", {"Godmode", "Режим бога"},
-     {"Unlock everything else!", "Откройте все остальные награды!"}, {}, Id::Count, true, false},
+     {"Unlock everything else!", "Открой всё остальное!"}, {}, Id::Count, true, false},
 };
 
 constexpr unsigned RowCount = sizeof(Rows) / sizeof(Rows[0]);

@@ -82,7 +82,6 @@ void drawSantaChunkGlass(const LiveResultArt::Slot& slot,float slide,unsigned ti
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         const float x=slot.sprite.x+tile.x,y=slot.sprite.y+tile.y+slide;
         const unsigned cols=(tile.width+Step-1)/Step,rows=(tile.height+Step-1)/Step;
         const unsigned count=2*(cols+1);
@@ -109,7 +108,8 @@ void drawSantaEarthbound(unsigned tick,float cameraY) {
     constexpr unsigned Count=2*(Cols+1);
     const float t=tick/60.0f;
     const float offset=cameraY*0.01f/Side;
-    setTexture(GU_PSM_8888,Side,Side,cosmicEarthboundPixels045());
+    static_assert(Side==512);
+    bindEarthbound078();  // Build 078r P7: 8888 or lossless T8
     sceGuTexWrap(GU_REPEAT,GU_REPEAT);
     sceGuTexFilter(GU_LINEAR,GU_LINEAR);
     for (unsigned layer=0;layer<2;++layer) {
@@ -133,6 +133,7 @@ void drawSantaEarthbound(unsigned tick,float cameraY) {
                            Count,nullptr,strip);
         }
     }
+    endEarthbound078();
     sceGuTexFilter(GU_NEAREST,GU_NEAREST);
     sceGuTexWrap(GU_CLAMP,GU_CLAMP);
 }
@@ -188,7 +189,6 @@ void drawSeaLights614(const GameplayView& view,unsigned tick) {
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         const float x=ViewX+cosmicWaterSlot614.sprite.x+tile.x;
         const float y=cosmicWaterSlot614.sprite.y+tile.y;
         const unsigned cols=(tile.width+Step-1)/Step,rows=(tile.height+Step-1)/Step;
@@ -360,7 +360,6 @@ void drawSantaProps(const GameplayView& view,const Round& round,bool result) {
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
             sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-            sceGuTexFlush();
             patch({0,0,static_cast<int16_t>(tile.width),static_cast<int16_t>(tile.height),0,0},
                   at.x+(sprite.x+tile.x-272)*view.worldScale(),
                   at.y+(sprite.y+tile.y-136)*view.worldScale(),view.worldScale(),tint);
@@ -382,7 +381,7 @@ void drawSantaProps(const GameplayView& view,const Round& round,bool result) {
         std::snprintf(timer,sizeof timer,"%u",(240-(tick-ring.ringTick)+59)/60);
         localeText(timer,at.x-ViewX,at.y-6,0.9f,White,true);
     } else if (ring.ringFinished && tick-ring.ringFinished<(ring.ringPassed?110u:83u)) {
-        localeText(ring.ringPassed?lang("Good!","Отлично!"):lang("Fail...","Неудача..."),
+        localeText(ring.ringPassed?lang("Good!","Молодец!"):lang("Fail...","Неудача..."),
                    at.x-ViewX,at.y-6,0.9f,White,true);
     }
 }

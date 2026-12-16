@@ -73,8 +73,9 @@ void prepareGameplay() {
 }
 
 void bindActorTexture() {
-    if (gameplayArt()) setTexture(GU_PSM_8888,Art::ActorsWidth,Art::ActorsHeight,actorPage());
-    else setTexture(GU_PSM_8888,ActorsWidth,ActorsHeight,actors);
+    // Build 078r P5: both atlases are decoded outside the GU build window.
+    if (gameplayArt()) setStaticTexture078(GU_PSM_8888,Art::ActorsWidth,Art::ActorsHeight,actorPage());
+    else setStaticTexture078(GU_PSM_8888,ActorsWidth,ActorsHeight,actors);
 }
 
 const Patch& patchFor(bool ghost) {

@@ -354,14 +354,14 @@ inline constexpr Point points9[] = {
 };
 inline constexpr Level levels[10] = {
     {"Deep Breaths...", "Глубокий вдох...", nullptr, 0, nullptr, 0},
-    {"Feline Beeline", "Кошачий маршрут", items1, 37, nullptr, 0},
-    {"T-T-Tilted", "П-п-перекос", items2, 2, points2, 4},
-    {"Lying Face", "Лживая мина", items3, 12, nullptr, 0},
-    {"Tricky Thicket", "Хитрая чаща", items4, 20, points4, 22},
-    {"Three Ring Circus", "Цирк на трёх аренах", items5, 8, nullptr, 0},
-    {"But Passion Is Mortal...", "Но страсть смертна...", items6, 33, nullptr, 0},
+    {"Feline Beeline", "Кошачий кратчайший", items1, 37, nullptr, 0},
+    {"T-T-Tilted", "П-П-Перекос", items2, 2, points2, 4},
+    {"Lying Face", "Лживая морда", items3, 12, nullptr, 0},
+    {"Tricky Thicket", "Коварные дебри", items4, 20, points4, 22},
+    {"Three Ring Circus", "Трёхслойный цирк", items5, 8, nullptr, 0},
+    {"But Passion Is Mortal...", "Но страсть смертельна...", items6, 33, nullptr, 0},
     {"The Key to Failure", "Ключ к провалу", items7, 20, points7, 4},
-    {"HE'S IN THE WALLS!!!", "ОН В СТЕНАХ!!!", items8, 61, points8, 4},
-    {"Infinity Plaza", "Площадь бесконечности", items9, 55, points9, 37},
+    {"HE'S IN THE WALLS!!!", "ОНО В СТЕНАХ!!!", items8, 61, points8, 4},
+    {"Infinity Plaza", "Бесконечная плаза", items9, 55, points9, 37},
 };
 }

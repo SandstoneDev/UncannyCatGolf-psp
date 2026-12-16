@@ -7,6 +7,8 @@
 #ifdef __PSP__
 #include <pspkernel.h>
 #include <pspiofilemgr.h>
+#include "perf077.hpp"
+#include "sweep081.hpp"
 #endif
 
 namespace LoadIoAudit {
@@ -192,19 +194,27 @@ int __real_sceIoPollAsync(SceUID,SceInt64*);
 int __real_sceIoWaitAsync(SceUID,SceInt64*);
 int __real_sceIoWaitAsyncCB(SceUID,SceInt64*);
 int __wrap_sceIoOpen(const char* p,int f,int m){
+#ifdef UCG_SWEEP
+    if(Sweep081::writes(f)&&!Sweep081::ownPath(p)){++Sweep081::deniedOpens;return Sweep081::Denied;}
+#endif
     const auto c=LoadIoAudit::Detail::begin(-1);
 #if defined(UCG_FILE_PRESSURE_TEST) || defined(UCG_TILE_OPEN_FAULT_TEST)
     int injected;
     if(LoadIoAudit::Detail::injectedOpen(p,injected))return LoadIoAudit::Detail::opened(c,p,injected,false,f);
 #endif
-    const int r=__real_sceIoOpen(p,f,m);return LoadIoAudit::Detail::opened(c,p,r,false,f);
+    ++Perf077::counters.ioOpens;const auto t077=Perf077::now();
+    const int r=__real_sceIoOpen(p,f,m);Perf077::counters.ioOpenUs+=Perf077::now()-t077;return LoadIoAudit::Detail::opened(c,p,r,false,f);
 }
-int __wrap_sceIoClose(SceUID d){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::closed(c,__real_sceIoClose(d),false);}
-int __wrap_sceIoRead(SceUID d,void* p,SceSize n){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::transferred(c,__real_sceIoRead(d,p,n),n,false);}
+int __wrap_sceIoClose(SceUID d){++Perf077::counters.ioCloses;const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::closed(c,__real_sceIoClose(d),false);}
+int __wrap_sceIoRead(SceUID d,void* p,SceSize n){const auto c=LoadIoAudit::Detail::begin(d);const auto t077=Perf077::now();const int r=__real_sceIoRead(d,p,n);const uint32_t d077=Perf077::now()-t077;Perf077::counters.ioReadUs+=d077;++Perf077::counters.ioReads;if(n<=4096){++Perf077::counters.ioR4k;Perf077::counters.ioR4kUs+=d077;}else if(n<=16384){++Perf077::counters.ioR16k;Perf077::counters.ioR16kUs+=d077;}else if(n<=65536){++Perf077::counters.ioR64k;Perf077::counters.ioR64kUs+=d077;}else{++Perf077::counters.ioRbig;Perf077::counters.ioRbigUs+=d077;}if(r>0)Perf077::counters.ioReadBytes+=static_cast<uint32_t>(r);return LoadIoAudit::Detail::transferred(c,r,n,false);}
 int __wrap_sceIoWrite(SceUID d,const void* p,SceSize n){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::transferred(c,__real_sceIoWrite(d,p,n),n,true);}
-SceOff __wrap_sceIoLseek(SceUID d,SceOff p,int w){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::sought(c,__real_sceIoLseek(d,p,w));}
-int __wrap_sceIoLseek32(SceUID d,int p,int w){const auto c=LoadIoAudit::Detail::begin(d);return static_cast<int>(LoadIoAudit::Detail::sought(c,__real_sceIoLseek32(d,p,w)));}
-int __wrap_sceIoOpenAsync(const char* p,int f,int m){const auto c=LoadIoAudit::Detail::begin(-1);const int r=__real_sceIoOpenAsync(p,f,m);return LoadIoAudit::Detail::opened(c,p,r,true,f);}
+SceOff __wrap_sceIoLseek(SceUID d,SceOff p,int w){++Perf077::counters.ioSeeks;const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::sought(c,__real_sceIoLseek(d,p,w));}
+int __wrap_sceIoLseek32(SceUID d,int p,int w){++Perf077::counters.ioSeeks;const auto c=LoadIoAudit::Detail::begin(d);return static_cast<int>(LoadIoAudit::Detail::sought(c,__real_sceIoLseek32(d,p,w)));}
+int __wrap_sceIoOpenAsync(const char* p,int f,int m){
+#ifdef UCG_SWEEP
+    if(Sweep081::writes(f)&&!Sweep081::ownPath(p)){++Sweep081::deniedOpens;return Sweep081::Denied;}
+#endif
+const auto c=LoadIoAudit::Detail::begin(-1);const int r=__real_sceIoOpenAsync(p,f,m);return LoadIoAudit::Detail::opened(c,p,r,true,f);}
 int __wrap_sceIoCloseAsync(SceUID d){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::closed(c,__real_sceIoCloseAsync(d),true);}
 int __wrap_sceIoReadAsync(SceUID d,void* p,SceSize n){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::queued(c,__real_sceIoReadAsync(d,p,n),LoadIoAudit::Detail::Reading,n);}
 int __wrap_sceIoLseek32Async(SceUID d,int p,int w){const auto c=LoadIoAudit::Detail::begin(d);return LoadIoAudit::Detail::queued(c,__real_sceIoLseek32Async(d,p,w),LoadIoAudit::Detail::Seeking,static_cast<unsigned>(p));}

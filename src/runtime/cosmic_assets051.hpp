@@ -43,7 +43,7 @@ bool loadCosmicArt051(const char* executable,unsigned index) {
     const auto path=[executable](const char* name) { return assetPath(executable,name); };
     cosmicFallback046=nullptr;
     if (index==CosmicTwelfthCourse)
-        return loadVramRaw045(path("cosmic-earthbound-6_09.bin"),CosmicEarthboundOffset045,CosmicEarthboundBytes045) &&
+        return loadEarthbound078(path("cosmic-earthbound-6_09.bin")) &&
                loadVramAtlas045(cosmicSwitchFaces046,path("elysian-switch-faces-5_14.pak"),CosmicSwitchFacesOffset046);
     const auto file=openAssetFile(path("cosmic-sky-6_13.pak").c_str());
     auto* sky=vram045(CosmicEarthboundOffset045);

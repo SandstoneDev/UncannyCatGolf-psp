@@ -63,7 +63,6 @@ void drawFrontierLightMap(const GameplayView& view,const Atlas& atlas,unsigned l
     const auto* lightMap=reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(sceGeEdramGetAddr())+LightOffset);
     sceGuTexMode(GU_PSM_8888,0,0,GU_FALSE);
     sceGuTexImage(0,LightSide,LightSide,LightSide,lightMap);
-    sceGuTexFlush();
     // src*dst + dst*src = 2*src*dst, with src being the half-intensity light map.
     sceGuBlendFunc(GU_ADD,GU_DST_COLOR,GU_SRC_COLOR,0,0);
     patchScaled({0,0,LightSide,LightSide,0,0},FieldLeft,0,1/LightX,1/LightY,White);

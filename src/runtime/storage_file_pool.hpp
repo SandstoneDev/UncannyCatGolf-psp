@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include "perf077.hpp"
 #ifdef __PSP__
 extern "C" std::FILE* funopen(const void*,int(*)(void*,char*,int),
     int(*)(void*,const char*,int),fpos_t(*)(void*,fpos_t,int),int(*)(void*));
@@ -21,7 +22,7 @@ template<unsigned Channels=4> class Pool {
  static_assert(Channels>0 && Channels<=8,"bounded immutable raw handles");
  static constexpr unsigned PathBytes=512;
  struct Cookie {Pool*pool;Cookie*next=nullptr;int64_t position=0;long length=0;char path[PathBytes]{};};
- struct Slot {std::FILE*file=nullptr;uint64_t age=0;char path[PathBytes]{};long length=-1;};
+ struct Slot {std::FILE*file=nullptr;uint64_t age=0;char path[PathBytes]{};long length=-1;int64_t at=-1;};
  Slot slots[Channels]{};Cookie*head=nullptr;Sync sync{};
  using Opener=std::FILE*(*)(const char*,const char*);
  Opener opener=nullptr;uint64_t clock=0;unsigned live_=0,peak_=0;
@@ -32,7 +33,7 @@ template<unsigned Channels=4> class Pool {
   ~Guard(){if(held)pool.sync.unlock(pool.sync.context);}
  };
  bool closeSlot(Slot&s){
-  auto*f=s.file;s.file=nullptr;s.path[0]=0;s.age=0;s.length=-1;
+  auto*f=s.file;s.file=nullptr;s.path[0]=0;s.age=0;s.length=-1;s.at=-1;
   if(!f)return true;
   if(std::fclose(f)){
    // fclose invalidates FILE even on error; never retry it or assume its raw
@@ -55,6 +56,10 @@ template<unsigned Channels=4> class Pool {
   for(auto&s:slots){if(!s.file){chosen=&s;break;}if(s.age<chosen->age)chosen=&s;}
   if(!closeSlot(*chosen))return nullptr;
   auto*f=opener(path,"rb");if(!f)return nullptr;
+  // Build 077 fast mode: unbuffered, so newlib issues each pool read as one
+  // kernel read of the full request instead of 1 KiB refills (BUFSIZ).
+  if(!Perf077::legacy && std::setvbuf(f,nullptr,_IONBF,0)){std::fclose(f);return nullptr;}
+  ++Perf077::counters.rawReopens;
   chosen->file=f;std::memcpy(chosen->path,path,std::strlen(path)+1);chosen->age=++clock;
 #ifdef UCG_STREAM_PROFILE
   ++stats_.opens;
@@ -75,9 +80,15 @@ template<unsigned Channels=4> class Pool {
   ++stats_.readCalls;++stats_.readSeeks;
 #endif
   std::clearerr(s->file);
-  if(std::fseek(s->file,static_cast<long>(c.position),SEEK_SET))return -1;
+  // Fast mode (unbuffered FILE): skip the kernel seek when the physical
+  // cursor already sits at this cookie's position. Unknown cursor is -1.
+  if(Perf077::legacy || s->at!=c.position){
+   s->at=-1;
+   if(std::fseek(s->file,static_cast<long>(c.position),SEEK_SET))return -1;
+  }
   const auto got=std::fread(output,1,bytes,s->file);
-  if(std::ferror(s->file)){if(!errno)errno=EIO;return -1;}
+  if(std::ferror(s->file)){s->at=-1;if(!errno)errno=EIO;return -1;}
+  if(!Perf077::legacy)s->at=c.position+static_cast<int64_t>(got);
 #ifdef UCG_STREAM_PROFILE
   stats_.readBytes+=got;
 #endif
@@ -141,7 +152,7 @@ public:
     }
     const long length=std::ftell(s->file);
     if(length<0){const int error=errno;forgetIfUnused(path);delete c;errno=error;return nullptr;}
-    s->length=length;
+    s->length=length;s->at=-1;
    }
    c->length=s->length;
 #ifdef UCG_STREAM_PROFILE

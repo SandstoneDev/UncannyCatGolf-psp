@@ -304,9 +304,9 @@ void draw() {
             char banner[96];
             if (game.region()==0)
                 std::snprintf(banner,sizeof banner,lang("You've circled the world %u times!",
-                    "Кругов вокруг света: %u"),game.laps());
+                    "Ты облетел мир %u раз!"),game.laps());
             else
-                std::snprintf(banner,sizeof banner,"%s",lang("You've entered a new region!","Вы вошли в новый регион!"));
+                std::snprintf(banner,sizeof banner,"%s",lang("You've entered a new region!","Ты попал в новый регион!"));
             text(banner,512,regionPosition(game.regionTicks),.86f);
         }
         if (const unsigned alpha=phoneAlpha(game.phoneTicks)) {

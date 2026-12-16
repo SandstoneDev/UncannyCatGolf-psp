@@ -95,7 +95,6 @@ void drawCosmicGlass602(const LiveResultArt::Slot& slot,unsigned tick) {
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         const float x=ViewX+slot.sprite.x+tile.x,y=slot.sprite.y+tile.y;
         const unsigned cols=(tile.width+MeshStep-1)/MeshStep,rows=(tile.height+MeshStep-1)/MeshStep;
         const unsigned verticesPerRow=2*(cols+1);

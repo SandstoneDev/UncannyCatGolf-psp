@@ -65,7 +65,7 @@ bool loadCosmicCourse046(const char* executable,unsigned index) {
                loadVramAtlas045(cosmicBlocks602,path("cosmic-blocks-6_02.pak"),CosmicTailOffset046);
     cosmicFallback046=nullptr;
     const char* background=usesPolyrhythm049(index)?"cosmic-earthbound-6_09.bin":"cosmic-earthbound-6_01.bin";
-    if (!loadVramRaw045(path(background),CosmicEarthboundOffset045,CosmicEarthboundBytes045))
+    if (!loadEarthbound078(path(background)))
         return false;
     if (index==CosmicFifthCourse) {
         starstormWeatherPath047=path("cosmic-weather-6_05.pak");

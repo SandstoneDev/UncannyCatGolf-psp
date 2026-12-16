@@ -22,7 +22,7 @@ void drawElysianEnding045(unsigned ms,bool fast) {
         setTexture(GU_PSM_5650,512,512,pixels);
         patch({0,0,272,272,0,0},ViewX+136,0);
         CreditsCostume057::drawScare(selectedScare);
-        if (fast) localeText(lang("Skipping...", "Пропуск..."),369,254,1,White,true);
+        if (fast) localeText(lang("Skipping...", "Пропускаем..."),369,254,1,White,true);
     }
     endFrame();
 }
@@ -238,11 +238,19 @@ void drawGoldenTee518(const GameplayView& view,const Round& round) {
 void drawTeeFade518(const Round& round) {
     const unsigned age=round.finale518.attractTicks;
     if (round.finale518.fast && age)
-        localeText(lang("Skipping...", "Пропуск..."),369,254,1,White,true);
+        localeText(lang("Skipping...", "Пропускаем..."),369,254,1,White,true);
     if (age<1116) return;
     const unsigned alpha=std::min(255u,(age-1116)*255/24);
     rectangle(ViewX+GameplayView::HudWidth,0,272,272,GU_RGBA(255,255,255,alpha));
 }
+
+// Build 078r P3: cos/sin of a particle's launch angle depend only on its seed,
+// which is fixed for the whole 5 s life cycle. Cache them keyed by the seed
+// itself (0 = empty; real seeds are >=3), so a stale or colliding slot is just
+// recomputed with the original expressions: every vertex stays bit-identical.
+struct CosmicParticleTrig078 { uint32_t seed; float cosine,sine; };
+inline CosmicParticleTrig078 cosmicParticleTrig078[512]{};
+inline unsigned cosmicParticleBase078=0,cosmicParticleTick078=~0u;
 
 void drawCosmicParticles601(unsigned tick,float scale=272.0f/768.0f,uint32_t tint=White,float particleSeconds=-1,unsigned amount=500,unsigned seedOffset=0) {
     constexpr float ParticleLife=5,SpeedScale=0.8f;
@@ -252,17 +260,30 @@ void drawCosmicParticles601(unsigned tick,float scale=272.0f/768.0f,uint32_t tin
         seed=(seed^(seed>>15))*0x846ca68bu;
         return static_cast<float>((seed^(seed>>16))>>8)/16777216;
     };
-    auto* vertices=static_cast<ColorVertex*>(sceGuGetMemory(amount*6*sizeof(ColorVertex)));
-    unsigned count=0;
+    // Calls of one frame take consecutive cache ranges (2x250, 3x166, 1x500 fit 512).
+    if (tick!=cosmicParticleTick078) {cosmicParticleTick078=tick;cosmicParticleBase078=0;}
+    const unsigned cacheBase=cosmicParticleBase078;
+    cosmicParticleBase078+=amount;
+    // Build 078r P3: four corners + six u16 indices per particle instead of six
+    // corners; same triangles in the same order. Legacy flag keeps the old list.
+    const bool indexed=!Perf077::legacy;
+    auto* vertices=static_cast<ColorVertex*>(sceGuGetMemory(amount*(indexed?4:6)*sizeof(ColorVertex)));
+    auto* indices=indexed?static_cast<uint16_t*>(sceGuGetMemory(amount*6*sizeof(uint16_t))):nullptr;
+    unsigned count=0,corners=0;
     for (unsigned i=0;i<amount;++i) {
         const float age=(time-i*ParticleLife/amount)/ParticleLife;
         if (age<0) continue;
         const auto cycle=static_cast<uint32_t>(age);
         const float phase=age-cycle,seconds=phase*ParticleLife;
         const uint32_t seed=3*(cycle*amount+i+1)+seedOffset;
-        const float angle=6.283185307f*random(seed),velocity=150+50*random(seed+1);
+        auto& trig=cosmicParticleTrig078[(cacheBase+i)&511u];
+        if (trig.seed!=seed || Perf077::legacy) {
+            const float angle=6.283185307f*random(seed);
+            trig={seed,std::cos(angle),std::sin(angle)};
+        }
+        const float velocity=150+50*random(seed+1);
         const float distance=(velocity+0.5f*seconds)*seconds*scale;
-        const float x=ViewX+272+std::cos(angle)*distance,y=136+std::sin(angle)*distance;
+        const float x=ViewX+272+trig.cosine*distance,y=136+trig.sine*distance;
         if (x<ViewX+134 || x>ViewX+410 || y<-2 || y>274) continue;
         const float size=(0.527472f+0.472528f*phase*phase*(3-2*phase))*
                          (1+3*random(seed+2))*scale*0.5f;
@@ -270,18 +291,49 @@ void drawCosmicParticles601(unsigned tick,float scale=272.0f/768.0f,uint32_t tin
         const auto color=(tint&0xffffffu)|(static_cast<unsigned>(255*a*a*(3-2*a))<<24);
         const float theta=6.283185307f*ParticleLife*phase*phase*phase*(1-0.5f*phase);
         const float dx=size*std::cos(theta),dy=size*std::sin(theta);
-        const ColorVertex corners[]={{color,x-dx+dy,y-dy-dx,0},{color,x+dx+dy,y+dy-dx,0},
-                                     {color,x-dx-dy,y-dy+dx,0},{color,x+dx-dy,y+dy+dx,0}};
-        for (unsigned index:{0u,1u,2u,2u,1u,3u}) vertices[count++]=corners[index];
+        const ColorVertex quad[]={{color,x-dx+dy,y-dy-dx,0},{color,x+dx+dy,y+dy-dx,0},
+                                  {color,x-dx-dy,y-dy+dx,0},{color,x+dx-dy,y+dy+dx,0}};
+        if (indexed) {
+            const auto first=static_cast<uint16_t>(corners);
+            for (const auto& corner:quad) vertices[corners++]=corner;
+            for (unsigned index:{0u,1u,2u,2u,1u,3u}) indices[count++]=static_cast<uint16_t>(first+index);
+        } else for (unsigned index:{0u,1u,2u,2u,1u,3u}) vertices[count++]=quad[index];
     }
     sceGuDisable(GU_TEXTURE_2D);
-    if (count) sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,count,nullptr,vertices);
+    if (count) sceGuDrawArray(GU_TRIANGLES,GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D|(indexed?GU_INDEX_16BIT:0),
+                              count,indices,vertices);
+}
+
+// Build 078r P7: bind the Earthbound background in whichever form it was loaded.
+// The T8 form loads its own CLUT; endEarthbound078() puts back the CLUT the list
+// had before (recorded by the GU wraps), so later T8 draws see the old state.
+bool earthboundClutChanged078=false;
+GuState078::Clut previousClut078;
+void bindEarthbound078() {
+    earthboundClutChanged078=false;
+    if (!earthboundT8078) {
+        setTexture(GU_PSM_8888,512,512,cosmicEarthboundPixels045());
+        return;
+    }
+    earthboundClutChanged078=true;
+    previousClut078=GuState078::clut;
+    sceGuClutMode(GU_PSM_8888,0,255,0);
+    sceGuClutLoad(32,earthboundClut078);
+    setTexture(GU_PSM_T8,512,512,cosmicEarthboundPixels045());
+}
+void endEarthbound078() {
+    if (!earthboundClutChanged078) return;
+    earthboundClutChanged078=false;
+    const auto previous=previousClut078;
+    if (previous.modeValid) sceGuClutMode(previous.cpsm,previous.shift,previous.mask,previous.csa);
+    if (previous.loadValid) sceGuClutLoad(previous.blocks,previous.pointer);
 }
 
 void drawCosmicEarthbound045(unsigned tick,float uMin,float uMax,float vMin,float vMax,uint32_t tint=White,bool deform=false,const DiscoLight051* lights=nullptr) {
     const float seconds=tick/60.0f;
     constexpr unsigned Size=CosmicEarthbound045Width;
-    setTexture(GU_PSM_8888,Size,Size,cosmicEarthboundPixels045());
+    static_assert(Size==512);
+    bindEarthbound078();  // Build 078r P7: 8888 or lossless T8
     sceGuScissor(ViewX+136,0,ViewX+408,Height);
     sceGuTexWrap(GU_REPEAT,GU_REPEAT);
     sceGuTexFilter(GU_LINEAR,GU_LINEAR);
@@ -324,6 +376,7 @@ void drawCosmicEarthbound045(unsigned tick,float uMin,float uMax,float vMin,floa
         sceGuDrawArray(GU_TRIANGLE_STRIP,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,
                        (Strips+1)*2,nullptr,vertices);
     }
+    endEarthbound078();
     sceGuTexFilter(GU_NEAREST,GU_NEAREST);
     sceGuTexWrap(GU_CLAMP,GU_CLAMP);
 }

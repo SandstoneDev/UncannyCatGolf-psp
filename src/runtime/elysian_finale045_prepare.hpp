@@ -68,7 +68,6 @@ void drawFinaleSprite045(const LiveResultArt::Slot& slot,Vec2 anchor,float scale
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(tile.format?GU_PSM_5650:GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         patch({0,0,static_cast<int16_t>(tile.width),static_cast<int16_t>(tile.height),0,0},
               anchor.x+(slot.sprite.x+tile.x-272)*scale,
               anchor.y+(slot.sprite.y+tile.y-136)*scale,scale,tint);

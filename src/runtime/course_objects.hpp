@@ -92,6 +92,16 @@ public:
 
     const uint16_t* frame(unsigned tick) { return frame(game,tick); }
 
+    // Build 078r P2: read ahead the first group the game TV needs within
+    // `horizon` ticks that is not decoded now. Prediction mirrors frame()
+    // exactly and changes no Playback state; if the clip would end inside the
+    // horizon the search stops (the next clip is picked by entropy later).
+    bool prefetch(unsigned tick,unsigned horizon) { return prefetchFor(game,tick,horizon); }
+    // Build 080: the same read-ahead for the menu TV once it is playing.
+    bool prefetchMenu(unsigned tick,unsigned horizon) {
+        return menu.category!=Thought::None && prefetchFor(menu,tick,horizon);
+    }
+
     void beginMenu(unsigned tick,unsigned entropy=sceKernelGetSystemTimeLow()) {
         begin(menu,tick,entropy);
     }
@@ -134,6 +144,46 @@ private:
             return staticFrame(tick);
         }
         return readFrame(entry.first+index%entry.count);
+    }
+
+    bool predict(const Playback& player,unsigned tick,unsigned& source) const {
+        if (player.category==Thought::None || tick-player.started<12) {
+            const auto& entry=bank.entry(StaticClip);
+            source=entry.first+(tick/2)%entry.count;
+            return true;
+        }
+        const auto& entry=bank.entry(player.variant);
+        const unsigned index=(tick-player.started-12)*entry.fps/60;
+        if (index>=entry.count*(entry.loops+1)) return false;
+        source=entry.first+index%entry.count;
+        return true;
+    }
+
+    bool prefetchFor(const Playback& player,unsigned tick,unsigned horizon) {
+        if (!Perf077::legacy) {
+            // Build 084: the distinct groups of the next ~2 s in play order
+            // (stops where the clip ends: the next clip is chosen by entropy).
+            constexpr unsigned PrepareHorizon=120,MaxUpcoming=8;
+            unsigned upcoming[MaxUpcoming];
+            unsigned count=0;
+            for (unsigned ahead=1;ahead<=PrepareHorizon && count<MaxUpcoming;++ahead) {
+                unsigned source=0;
+                if (!predict(player,tick+ahead,source)) break;
+                const unsigned group=ThoughtBank::groupOf(source);
+                bool seen=false;
+                for (unsigned i=0;i<count;++i) seen=seen || upcoming[i]==group;
+                if (!seen) upcoming[count++]=group;
+            }
+            return bank.prepare(upcoming,count);
+        }
+        const unsigned current=bank.decodedGroup();
+        for (unsigned ahead=1;ahead<=horizon;++ahead) {
+            unsigned source=0;
+            if (!predict(player,tick+ahead,source)) return false;
+            const unsigned group=ThoughtBank::groupOf(source);
+            if (group!=current) return bank.prefetch(group);
+        }
+        return false;
     }
 
     const uint16_t* staticFrame(unsigned tick) {

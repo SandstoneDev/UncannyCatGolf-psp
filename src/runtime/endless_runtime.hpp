@@ -132,7 +132,7 @@ bool writeRecords() {
     return false;
 }
 
-const char* trackTitle() { return lang("Endless Shuffle","Бесконечное перемешивание"); }
+const char* trackTitle() { return lang("Endless Shuffle","Бесконечный замес"); }
 
 void enter(const char* executable) {
     if (recordsPath.empty()) init(executable);
@@ -832,7 +832,7 @@ void drawHud(bool hasBase=false) {
     localeText(lang("Total Score:","Общий счёт:"),Hud::Left,Hud::ScoreHeaderY,SmallUiText);
     std::snprintf(value,sizeof value,"%u !",run.score);
     localeText(value,Hud::Left,Hud::ScoreY,SmallUiText);
-    const char* clearedLabel=lang("Levels Cleared:","Пройдено:");
+    const char* clearedLabel=lang("Levels Cleared:","Уровней позади:");
     std::snprintf(value,sizeof value,"%u",run.cleared());
     const auto rows=Hud::rows(localeTextWidth(clearedLabel),localeTextWidth(value),localeTextWidth(" "),SmallUiText);
     localeText(clearedLabel,Hud::Left,Hud::ClearedY,SmallUiText);

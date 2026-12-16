@@ -13,10 +13,16 @@ template<unsigned Count=4>class WindowPool {
  static_assert(Count>0&&Count<=16,"bounded decoded window pool");
  struct alignas(64) Slot {
   std::array<unsigned char,65536> bytes{};
+  // Build 084: compressed input of the block being loaded (one read per block).
+  std::array<unsigned char,65536> encoded{};
   const void* owner=nullptr;uint64_t epoch=0,serial=0,age=0;
   bool pinned=false,valid=false;
  };
  std::array<Slot,Count> slots{};PoolSync sync{};bool initialized=false;
+ // Build 084: slots in use, 0 = all (storage-legacy077.flag keeps the RC21
+ // single window). Zero default keeps the pool in .bss.
+ unsigned active=0;
+ unsigned limit()const{return active?active:Count;}
  uint64_t serial=0,clock=0;
 public:
  struct Stats {unsigned pinned=0,peakPinned=0;uint64_t acquisitions=0,evictions=0,invalidReleases=0;};
@@ -30,6 +36,14 @@ public:
  WindowPool()=default;WindowPool(const WindowPool&)=delete;WindowPool&operator=(const WindowPool&)=delete;
  bool initialize(PoolSync hooks){if(initialized||!hooks.complete())return false;sync=hooks;initialized=true;return true;}
  WindowHooks hooks(){return {acquireHook,releaseHook,invalidateHook,this};}
+ // Only while nothing is pinned (configure time); the caller sizes the
+ // availability semaphore to the same count.
+ bool setActive(unsigned count){
+  if(!initialized||!count||count>Count||!sync.lock(sync.context))return false;
+  const bool idle=!counters.pinned;if(idle)active=count==Count?0:count;
+  sync.unlock(sync.context);return idle;
+ }
+ unsigned activeWindows()const{return limit();}
  size_t residentBytes()const{return sizeof(*this);}
  static constexpr unsigned windowBytes(){return Count*65536u;}
  Stats stats(){if(!initialized||!sync.lock(sync.context))return {};const auto result=counters;sync.unlock(sync.context);return result;}
@@ -43,8 +57,9 @@ public:
   out={};if(!initialized||!owner||!epoch||!sync.wait(sync.context))return false;
   if(!sync.lock(sync.context)){sync.signal(sync.context);return false;}
   Slot*chosen=nullptr;
-  for(auto&slot:slots)if(!slot.pinned&&slot.valid&&slot.owner==owner&&slot.epoch==epoch){chosen=&slot;break;}
-  if(!chosen)for(auto&slot:slots)if(!slot.pinned&&(!chosen||!slot.valid||(chosen->valid&&slot.age<chosen->age))){chosen=&slot;if(!slot.valid)break;}
+  const unsigned used=limit();
+  for(unsigned i=0;i<used;++i){auto&slot=slots[i];if(!slot.pinned&&slot.valid&&slot.owner==owner&&slot.epoch==epoch){chosen=&slot;break;}}
+  if(!chosen)for(unsigned i=0;i<used;++i){auto&slot=slots[i];if(!slot.pinned&&(!chosen||!slot.valid||(chosen->valid&&slot.age<chosen->age))){chosen=&slot;if(!slot.valid)break;}}
   if(!chosen){sync.unlock(sync.context);sync.signal(sync.context);return false;}
   if(!chosen->valid||chosen->owner!=owner||chosen->epoch!=epoch){
    if(chosen->valid)++counters.evictions;
@@ -52,7 +67,7 @@ public:
   }
   chosen->pinned=true;if(!++clock)++clock;chosen->age=clock;
   ++counters.acquisitions;++counters.pinned;counters.peakPinned=std::max(counters.peakPinned,counters.pinned);
-  out={chosen->bytes.data(),chosen->serial};sync.unlock(sync.context);return true;
+  out={chosen->bytes.data(),chosen->serial,chosen->encoded.data()};sync.unlock(sync.context);return true;
  }
  void release(const void*owner,uint64_t epoch,const DecodedWindow&window){
   if(!initialized||!sync.lock(sync.context))return;

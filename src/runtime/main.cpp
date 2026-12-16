@@ -3,6 +3,8 @@
 #include "release_paths.hpp"
 #include "asset_layout.hpp"
 #include "frame_profile066.hpp"
+#include "gu_state078.hpp"
+#include "frame079.hpp"
 #include "chapter_loading066.inc"
 #include "course_sidebar056.hpp"
 #include "startup_settings.hpp"
@@ -1472,6 +1474,7 @@ struct Round {
             return;
         }
         const auto* group=multiDogStage(currentCourse);
+        Perf077::Timer chuckleTimer079(Perf077::counters.chuckleUs);
         chuckles.step(walls,game.position,hazards.blocks,hazards.blockCount,brokenBlocks,
                       keyStage?keyStage->doors:nullptr,keyStage?keyStage->doorCount:0,roundKeys.opened,
                       switchStage?&switches:nullptr,gate,
@@ -2784,6 +2787,17 @@ void logEvent(const char* path,const char* event,const Game& game,const char* mo
     }
 }
 
+void logHoleProbe079(const char* path) {
+    uint32_t ceiling=0;
+    const uint32_t largest=Frame079::probeLargest(ceiling);
+    if (std::FILE* f=std::fopen(path,"a")) {
+        std::fprintf(f,"build=079 event=hole_probe course=%s storage=%s cpu_mhz=%d bus_mhz=%d clock_set=%d heap_largest=%u probe_ceiling=%u\n",
+                     CourseIds[currentCourse],Perf077::legacy?"legacy":"fast",Frame079::bootClock.cpu,Frame079::bootClock.bus,
+                     Frame079::bootClock.result,unsigned(largest),unsigned(ceiling));
+        std::fclose(f);
+    }
+}
+
 void playControlShot(Round& round) {
     round.coins.multiplier=0;
     if (round.campaignActive() && round.campaignMods.burstShot) audio.play(static_cast<Sound>(298));
@@ -3675,6 +3689,19 @@ void setTexture(int format,int width,int height,const void* pixels) {
     sceGuTexImage(0,width,height,width,pixels);
 }
 
+// Build 078r P5: setTexture() for textures whose pixels never change inside a
+// frame (fonts, actor atlas). If the list already has exactly this texture
+// bound, skip TexMode+TexImage(+TFLUSH): nothing was bound in between, so the
+// GE texture cache holds only this texture's unchanged texels.
+void setStaticTexture078(int format,int width,int height,const void* pixels) {
+    if (GuState078::bound(format,width,height,pixels)) {
+        sceGuEnable(GU_TEXTURE_2D);
+        RenderProfile078::countBindElided();
+        return;
+    }
+    setTexture(format,width,height,pixels);
+}
+
 void patchScaled(const Patch& p,float x,float y,float scaleX,float scaleY,uint32_t tint,bool flip=false) {
     auto* vertices=static_cast<TextureVertex*>(sceGuGetMemory(2*sizeof(TextureVertex)));
     vertices[0]={static_cast<float>(p.u+(flip?p.width:0)),static_cast<float>(p.v),tint,x,y,0};
@@ -3692,17 +3719,28 @@ void hudPatch(const Patch& p) { patch(p,ViewX+p.x,p.y); }
 #include "menu_scroll_draw.hpp"
 #include "modifier_hud061.hpp"
 
+#include "sprite_batch078.hpp"
 #include "actor_pronoun_clut_draw054.hpp"
 #include "theme067.hpp"
 
 // Use rasterScale=1 for patches extracted from this course's PC capture.
-void actor(const GameplayView& view,const Patch& p,Vec2 world,float rasterScale=1.0f,uint32_t tint=White,bool projectedTexture=false) {
+// The two GU_SPRITES vertices of a clipped actor; false when offscreen.
+bool actorSprite078(const GameplayView& view,const Patch& p,Vec2 world,float rasterScale,uint32_t tint,
+                    bool projectedTexture,TextureVertex (&out)[2]) {
     GameplayView::Sprite sprite;
-    if (!view.clipSprite(p,world,rasterScale,sprite,projectedTexture)) return;
+    if (!view.clipSprite(p,world,rasterScale,sprite,projectedTexture)) return false;
+    out[0]={sprite.uvTopLeft.x,sprite.uvTopLeft.y,tint,sprite.topLeft.x,sprite.topLeft.y,0};
+    out[1]={sprite.uvBottomRight.x,sprite.uvBottomRight.y,tint,sprite.bottomRight.x,sprite.bottomRight.y,0};
+    return true;
+}
+
+void actor(const GameplayView& view,const Patch& p,Vec2 world,float rasterScale=1.0f,uint32_t tint=White,bool projectedTexture=false) {
+    TextureVertex sprite[2];
     // Clip before issuing the GE sprite so offscreen positions cannot wrap.
+    if (!actorSprite078(view,p,world,rasterScale,tint,projectedTexture,sprite)) return;
     auto* vertices=static_cast<TextureVertex*>(sceGuGetMemory(2*sizeof(TextureVertex)));
-    vertices[0]={sprite.uvTopLeft.x,sprite.uvTopLeft.y,tint,sprite.topLeft.x,sprite.topLeft.y,0};
-    vertices[1]={sprite.uvBottomRight.x,sprite.uvBottomRight.y,tint,sprite.bottomRight.x,sprite.bottomRight.y,0};
+    vertices[0]=sprite[0];
+    vertices[1]=sprite[1];
     sceGuDrawArray(GU_SPRITES,GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF|GU_TRANSFORM_2D,2,nullptr,vertices);
 }
 
@@ -3724,6 +3762,12 @@ void actorRotated(const GameplayView& view,const Patch& p,Vec2 world,float scale
 
 void sharedActor(const GameplayView& view,const Patch& p,Vec2 world,uint32_t tint=White) {
     actor(view,p,world,view.worldZoom(),tint);
+}
+
+// Build 078r P4: the same sprite as sharedActor(), queued in a batch.
+void sharedActor(SpriteBatch078& batch,const GameplayView& view,const Patch& p,Vec2 world,uint32_t tint=White) {
+    TextureVertex sprite[2];
+    if (actorSprite078(view,p,world,view.worldZoom(),tint,false,sprite)) batch.add(sprite[0],sprite[1]);
 }
 
 void aimLine(const GameplayView& view,Vec2 world,Vec2 drag,bool valid) {
@@ -3792,13 +3836,45 @@ void drawStageIntro(unsigned ticks) {
           ViewX+pose.x+left,pose.y-2);
 }
 
+// l10n-083: in every course bin the "Strokes: N" / "Удары: N" label has its digit in a fixed
+// 12-column cell (EN columns 55..66, RU 49..60; checked on all 113 holes of both languages).
+// Further digits of 10+ strokes reuse that cell of strokes[d], so they keep the rainbow label
+// font instead of the boxed clock digits. A blank strokes[0] (EN worlds 5-6, a few RU holes)
+// falls back to the clock digit for '0'.
+constexpr int StrokeDigitCellEn=55,StrokeDigitCellRu=49,StrokeDigitCell=12,StrokeDigitStep=11;
+uint16_t hudTexel(unsigned x,unsigned y) {
+    const unsigned column=x*2,offset=((y/8)*(VisualWidth*2/16)+column/16)*128+(y%8)*16+column%16;
+    return hud[offset/2];
+}
+bool strokeDigitHasInk(const Patch& label,int cell) {
+    unsigned ink=0;
+    for (int row=0;row<label.height;++row) {
+        const uint16_t background=hudTexel(label.u+82,label.v+row);
+        for (int column=1;column<StrokeDigitCell-1;++column) {
+            const uint16_t texel=hudTexel(label.u+cell+column,label.v+row);
+            const int red=std::abs(int(texel&31)-int(background&31));
+            const int green=std::abs(int((texel>>5)&63)-int((background>>5)&63));
+            const int blue=std::abs(int(texel>>11)-int(background>>11));
+            if (red+green/2+blue>6) ++ink;
+        }
+    }
+    return ink>=6;
+}
+
 void drawStrokes(unsigned strokes) {
     char digits[11];
     std::snprintf(digits,sizeof digits,"%u",strokes);
     const int lift=russian()?2:0;
     const Patch& stroke=visual.strokes[digits[0]-'0'];
     patch(stroke,ViewX+stroke.x,stroke.y-lift);
+    const int cell=russian()?StrokeDigitCellRu:StrokeDigitCellEn;
     for (int i=1;digits[i] && i<6;++i) {
+        const Patch& label=visual.strokes[digits[i]-'0'];
+        if (label.width>=cell+StrokeDigitCell && strokeDigitHasInk(label,cell)) {
+            patch({static_cast<int16_t>(label.u+cell),label.v,static_cast<int16_t>(StrokeDigitCell),label.height,0,0},
+                  ViewX+stroke.x+cell+i*StrokeDigitStep,stroke.y-lift);
+            continue;
+        }
         const Patch& digit=visual.clock[6][digits[i]-'0'];
         patch(digit,ViewX+68+(i-1)*8,126-lift);
     }
@@ -3844,7 +3920,7 @@ void localeText(const char* text,float x,float y,float scale=1.0f,uint32_t color
         if (maxWidth && width) scale=std::min(scale,static_cast<float>(maxWidth)/width);
         if (centered) x-=width*scale*0.5f;
     }
-    setTexture(GU_PSM_8888,512,128,localeFont);
+    setStaticTexture078(GU_PSM_8888,512,128,localeFont);
     unsigned count=0;
     for (const char* scan=text;*scan;++count) nextGlyph(scan);
     GlyphSprites071 glyphs(count);
@@ -3912,7 +3988,7 @@ void resultText(const char* text,float x,float y,uint32_t tint=White,float scale
         localeText(text,x,y,0.82f*scale,tint);
         return;
     }
-    setTexture(GU_PSM_8888,256,128,resultFont);
+    setStaticTexture078(GU_PSM_8888,256,128,resultFont);
     unsigned count=0;
     for (const char* scan=text;*scan;++scan) count+=static_cast<unsigned char>(*scan)-32u<96;
     GlyphSprites071 glyphs(count);
@@ -3972,7 +4048,7 @@ void showResultStats(const Course& course,const Round& round,unsigned clock,unsi
     }
     if (animationMs>=2010) {
         if (round.game.strokes<=1) {
-            resultLabel(round.game.strokes?lang("HOLE IN ONE!","ДЫРКА В ОДНОМ!"):lang("HOLE IN NONE!","ДЫРКА В НУЛИ?"),170,89);
+            resultLabel(round.game.strokes?lang("HOLE IN ONE!","В ЛУНКУ С ОДНОГО!"):lang("HOLE IN NONE!","В ЛУНКУ С НУЛЯ?"),170,89);
         } else {
             std::snprintf(line,sizeof line,lang("Strokes: %u","Удары: %u"),round.game.strokes);
             resultLabel(line,170,89);
@@ -3986,16 +4062,16 @@ void showResultStats(const Course& course,const Round& round,unsigned clock,unsi
             if (difference) {
                 std::snprintf(line,sizeof line,format,static_cast<unsigned>(std::abs(difference)));
                 parText=line;
-            } else parText=lang("Even With Par!","Равен с Паром!");
+            } else parText=lang("Even With Par!","Ровно в пар!");
         } else if (difference>=-3 && difference<=3) {
             const char* parNames[]={
-                lang("Albatross!","Альбатросс!"),lang("Eagle!","Игл!"),lang("Birdie!","Бёрди!"),
-                lang("Even with Par!","Равен с Паром!"),
-                lang("Bogey.","Богги."),lang("Double Bogey.","Двойной Богги."),lang("Triple Bogey.","Тройной Богги.")
+                lang("Albatross!","Альбатрос!"),lang("Eagle!","Игл!"),lang("Birdie!","Бёрди!"),
+                lang("Even with Par!","Ровно в пар!"),
+                lang("Bogey.","Богги."),lang("Double Bogey.","Двойной богги."),lang("Triple Bogey.","Тройной богги.")
             };
             parText=parNames[difference+3];
         } else {
-            const char* format=above?lang("%u Above Par...","%u Выше пар..."):lang("%u Below Par!","%u Ниже пар!");
+            const char* format=above?lang("%u Above Par...","На %u больше пара..."):lang("%u Below Par!","На %u ниже пара!");
             std::snprintf(line,sizeof line,format,static_cast<unsigned>(std::abs(difference)));
             parText=line;
         }
@@ -4009,13 +4085,13 @@ void showResultStats(const Course& course,const Round& round,unsigned clock,unsi
         std::snprintf(line,sizeof line,timeFormat,clock/6000,clock/100%60,clock%100);
         resultLabel(line,170,137);
         uint32_t timeColor=green;
-        const char* timeText=lang("On Time!","Во Время!");
+        const char* timeText=lang("On Time!","Вовремя!");
         if (clock>=onTime) {
             const unsigned late=(clock-onTime)/100;
             timeColor=late || isHorseCourse039(currentCourse)?red:Gold;
-            if (!late) timeText=lang("Just Barely Late...","Капельку поздно..");
+            if (!late) timeText=lang("Just Barely Late...","Чуток опоздал...");
             else {
-                std::snprintf(line,sizeof line,lang("%u Seconds Late...","%u Секунд поздно..."),late);
+                std::snprintf(line,sizeof line,lang("%u Seconds Late...","На %u секунд опоздал..."),late);
                 timeText=line;
             }
         }
@@ -4043,7 +4119,7 @@ void showResultStats(const Course& course,const Round& round,unsigned clock,unsi
         const auto tint=displayed>=thresholds[i]?White:static_cast<uint32_t>(GU_RGBA(90u,90u,90u,255u));
         patch({0,32,17,17,0,0},ViewX+x-8,207+slide,1,tint);
     }
-    std::snprintf(line,sizeof line,lang("FINAL SCORE: %u","Счёт: %u"),displayed);
+    std::snprintf(line,sizeof line,lang("FINAL SCORE: %u","ИТОГОВЫЙ СЧЁТ: %u"),displayed);
     resultLabel(line,272,222+static_cast<int>(std::lround(slide)),false,White,true);
     if (animationMs>=4400) {
         if (russian()) {
@@ -4056,7 +4132,7 @@ void showResultStats(const Course& course,const Round& round,unsigned clock,unsi
             patch({0,0,frame.width,frame.height,0,0},ViewX+323-frame.width/2,145-frame.height/2);
         }
         if (result.rank<5) {
-            std::snprintf(line,sizeof line,lang("%u to Next Rank","%u до след. ранга"),thresholds[result.rank]-result.total);
+            std::snprintf(line,sizeof line,lang("%u to Next Rank","ещё %u до ранга покруче"),thresholds[result.rank]-result.total);
             resultLabel(line,272,236,true,White,true);
         }
     }
@@ -4947,15 +5023,20 @@ void drawChuckles(const GameplayView& view,const Round& round) {
     }
     if (currentCourse==PlentifulChucklesCourse) {
         if (!bindFrontier408Chuckles()) return;
-        for (unsigned i=0;i<std::size(FrontierChuckleSpawners408);++i) {
-            const unsigned frame=round.chuckles.spawnerFrame(round.ticks,i);
-            sharedActor(view,frontier408Chuckles.patch(25+frame),FrontierChuckleSpawners408[i].center);
-        }
-        for (unsigned i=0;i<round.chuckles.count;++i) {
-            const auto& body=round.chuckles.bodies[i];
-            const auto frame=round.chuckles.actorTick(i,round.ticks)/2%25;
-            if (body.radius>0) ActorLabelDraw054::add(round.chuckles.labels[i],view,body.center,ActorPronouns054::Kind::Baddie);
-            if (body.radius>0) sharedActor(view,frontier408Chuckles.patch(frame),body.center);
+        {
+            // Build 078r P4: spawners and bodies use the atlas bound above and no
+            // other GU command runs between them (labels only queue), so one batch.
+            SpriteBatch078 batch(std::size(FrontierChuckleSpawners408)+round.chuckles.count);
+            for (unsigned i=0;i<std::size(FrontierChuckleSpawners408);++i) {
+                const unsigned frame=round.chuckles.spawnerFrame(round.ticks,i);
+                sharedActor(batch,view,frontier408Chuckles.patch(25+frame),FrontierChuckleSpawners408[i].center);
+            }
+            for (unsigned i=0;i<round.chuckles.count;++i) {
+                const auto& body=round.chuckles.bodies[i];
+                const auto frame=round.chuckles.actorTick(i,round.ticks)/2%25;
+                if (body.radius>0) ActorLabelDraw054::add(round.chuckles.labels[i],view,body.center,ActorPronouns054::Kind::Baddie);
+                if (body.radius>0) sharedActor(batch,view,frontier408Chuckles.patch(frame),body.center);
+            }
         }
         for (unsigned i=0;i<round.chuckles.count;++i) {
             const unsigned at=round.chuckles.defeatedAt[i];
@@ -5033,13 +5114,14 @@ void drawMarcyHud(const Round& round) {
     if (!label) return;
     setTexture(GU_PSM_8888,256,128,marcyTextArt.texture());
     const unsigned step=std::min(90u,static_cast<unsigned>(std::lround(90*round.marcy.textRatio(round.ticks))));
+    const unsigned li=russian()?1:0;
     for (unsigned line=0;line<3;++line) {
         auto text=marcyTextArt.patch(label-1);
-        const int row=MarcyReveal::Rows[line];
+        const int row=MarcyReveal::Rows[li][line];
         text.v+=row;
         text.y+=row;
-        text.height=MarcyReveal::Rows[line+1]-row;
-        text.width=MarcyReveal::Widths[label-1][step][line];
+        text.height=MarcyReveal::Rows[li][line+1]-row;
+        text.width=MarcyReveal::Widths[li][label-1][step][line];
         if (text.width) patch(text,ViewX+136+text.x,text.y+offset);
     }
 }
@@ -5206,8 +5288,8 @@ void drawSmileyRing(const GameplayView& view,const Stage& stage,const Ring& ring
             std::snprintf(label,sizeof label,"%u",ring.remaining(stage,tick));
             localeText(label,center.x-ViewX,center.y-6,0.9f,White,true);
         } else if (ring.phase==SmileyPhase::Passed) {
-            localeText((currentCourse==CosmicFifthCourse || currentCourse==CosmicEleventhCourse || currentCourse==CosmicSeventeenthCourse)?lang("Good!","Отлично!"):"Good!",center.x-ViewX,center.y-12,0.9f,White,true);
-            std::snprintf(label,sizeof label,"+%u %s",static_cast<unsigned>(stage.bonus),(currentCourse==CosmicFifthCourse || currentCourse==CosmicEleventhCourse || currentCourse==CosmicSeventeenthCourse)?lang("pts.","очк."):"pts.");
+            localeText((currentCourse==CosmicFifthCourse || currentCourse==CosmicEleventhCourse || currentCourse==CosmicSeventeenthCourse)?lang("Good!","Молодец!"):"Good!",center.x-ViewX,center.y-12,0.9f,White,true);
+            std::snprintf(label,sizeof label,"+%u %s",static_cast<unsigned>(stage.bonus),(currentCourse==CosmicFifthCourse || currentCourse==CosmicEleventhCourse || currentCourse==CosmicSeventeenthCourse)?lang("pts.","оч."):"pts.");
             localeText(label,center.x-ViewX,center.y,0.9f,White,true);
         } else {
             localeText((currentCourse==CosmicFifthCourse || currentCourse==CosmicEleventhCourse || currentCourse==CosmicSeventeenthCourse)?lang("Fail...","Неудача..."):"Fail...",center.x-ViewX,center.y-6,0.9f,White,true);
@@ -5333,32 +5415,26 @@ void drawPoolSpeech(const GameplayView& view,const Round& round) {
 void drawLiveStats(const Round& round,const uint16_t* backdrop,bool includeBonus=true) {
     const unsigned score=progress.totalScore(),prisms=progress.totalPrisms();
     const unsigned bonus=round.bonus();
+    // l10n-083: the RU sidebar art (course pages, CourseSidebar056::Ru) now carries the
+    // ru-l10n mod labels "Общий счёт" / "Бонус уровня:" in the same layout as EN, so RU draws
+    // only the values, like EN (RU values sit 3 px / 6 px further right).
+    const bool ru=russian();
+    const int scoreX=ru?23:20,bonusX=ru?61:55;
     if (backdrop) {
         setTexture(GU_PSM_5650,VisualWidth,VisualHeight,backdrop);
-        if (russian()) {
-            patchHudGradient(0,74,90,18);
-            if (includeBonus) patchHudGradient(0,141,85,13);
-        } else {
-            if (score) patchHudGradient(20,76,54,14);
-            if (includeBonus && bonus) patchHudGradient(55,141,30,13);
-        }
+        if (score) patchHudGradient(scoreX,76,74-scoreX,14);
+        if (includeBonus && bonus) patchHudGradient(bonusX,141,85-bonusX,13);
         if (prisms) patchHudGradient(111,76,21,13);
     }
 
     char text[72];
-    if (includeBonus && russian()) {
-        std::snprintf(text,sizeof text,"Бонус: %u",bonus);
-        localeText(text,5,139,SmallUiText,Gold,false,80);
-    } else if (includeBonus && bonus) {
+    if (includeBonus && bonus) {
         std::snprintf(text,sizeof text,"%u",bonus);
-        resultText(text,57,140,Gold);
+        resultText(text,bonusX+2,140,Gold);
     }
-    if (russian()) {
-        std::snprintf(text,sizeof text,"Счёт: %u!",score);
-        localeText(text,5,73,SmallUiText,White,false,88);
-    } else if (score) {
+    if (score) {
         std::snprintf(text,sizeof text,"%u !",score);
-        resultText(text,20,75);
+        resultText(text,scoreX,75);
     }
     if (prisms) {
         std::snprintf(text,sizeof text,"%u",prisms);
@@ -5385,12 +5461,8 @@ void drawThoughtAndKey(const Round& round) {
     const unsigned age=round.totalTicks-(round.questKeyTick?round.questKeyTick:round.terry.keyTick);
     if (age>=210) return;
     const unsigned alpha=age<=180 ? 255 : (210-age)*255/30;
-    if (russian()) {
-        rectangle(ViewX+176,102,194,53,GU_RGBA(255,250,240,alpha));
-        localeText("О! Найден секретный",273,112,1,GU_RGBA(70,35,101,alpha),true);
-        localeText("ключ!",273,130,1,GU_RGBA(70,35,101,alpha),true);
-        return;
-    }
+    // l10n-083: locale/ru/objects.pak now carries the ru-l10n mod secretfound.png
+    // ("ОПА! НАШЁЛСЯ СЕКРЕТНЫЙ КЛЮЧИК!"), so RU draws the same animated art as EN.
     setTexture(GU_PSM_8888,512,256,objects.key);
     const Patch key{0,static_cast<int16_t>(128*((round.totalTicks/3)%2)),272,102,0,0};
     patch(key,ViewX+136,85,1,GU_RGBA(255u,255u,255u,alpha));
@@ -5409,8 +5481,8 @@ void drawSkipHud(const Round& round) {
     }
     const auto* palette=profileArt.skipPalette();
     if (!palette) {
-        localeText(denied?lang("Can't skip this level!","Пропуск запрещён"):
-                           lang("Skipping...","ПРОПУСК"),371,249,0.79f,White,true);
+        localeText(denied?lang("Can't skip this level!","Тут нельзя пропустить!"):
+                           lang("Skipping...","Пропускаем..."),371,249,0.79f,White,true);
         return;
     }
     sceGuClutMode(GU_PSM_8888,0,255,0);
@@ -5476,12 +5548,81 @@ EditorBuilderMain::Bridge builderPresent({
 });
 
 FrameProfile066::State phaseProfile066;
+void waitGe078();
+// Build 078r: count GU calls for frame-profile066 (Makefile --wrap). Behaviour unchanged.
+extern "C" {
+void __real_sceGuDrawArray(int prim,int vtype,int count,const void* indices,const void* vertices);
+void __real_sceGuTexImage(int mipmap,int width,int height,int tbw,const void* tbp);
+void __real_sceGuClutLoad(int num_blocks,const void* cbp);
+void __real_sceGuTexMode(int tpsm,int maxmips,int mc,int swizzle);
+void __real_sceGuClutMode(unsigned int cpsm,unsigned int shift,unsigned int mask,unsigned int csa);
+int __real_sceGuStart(int ctype,void* list);
+void __real_sceGuSendCommandi(int cmd,int argument);
+void __real_sceGuSendCommandf(int cmd,float argument);
+void __wrap_sceGuDrawArray(int prim,int vtype,int count,const void* indices,const void* vertices) {
+    RenderProfile078::countDraw();
+    __real_sceGuDrawArray(prim,vtype,count,indices,vertices);
+}
+void __wrap_sceGuTexImage(int mipmap,int width,int height,int tbw,const void* tbp) {
+    RenderProfile078::countTexImage();
+    GuState078::image(mipmap,width,height,tbw,tbp);
+    __real_sceGuTexImage(mipmap,width,height,tbw,tbp);
+}
+void __wrap_sceGuClutLoad(int num_blocks,const void* cbp) {
+    RenderProfile078::countClut();
+    GuState078::invalidate();
+    GuState078::clutLoad(num_blocks,cbp);
+    __real_sceGuClutLoad(num_blocks,cbp);
+}
+// Build 078r P5: keep GuState078 equal to what the list holds.
+void __wrap_sceGuTexMode(int tpsm,int maxmips,int mc,int swizzle) {
+    GuState078::mode(tpsm,maxmips,mc,swizzle);
+    __real_sceGuTexMode(tpsm,maxmips,mc,swizzle);
+}
+void __wrap_sceGuClutMode(unsigned int cpsm,unsigned int shift,unsigned int mask,unsigned int csa) {
+    GuState078::invalidate();
+    GuState078::clutMode(cpsm,shift,mask,csa);
+    __real_sceGuClutMode(cpsm,shift,mask,csa);
+}
+int __wrap_sceGuStart(int ctype,void* list) {
+    waitGe078();  // Build 078r P6: never restart a list the GE is still running
+    GuState078::invalidate();
+    return __real_sceGuStart(ctype,list);
+}
+void __wrap_sceGuSendCommandi(int cmd,int argument) {
+    GuState078::invalidate();
+    GuState078::clutUnknown();
+    __real_sceGuSendCommandi(cmd,argument);
+}
+void __wrap_sceGuSendCommandf(int cmd,float argument) {
+    GuState078::invalidate();
+    GuState078::clutUnknown();
+    __real_sceGuSendCommandf(cmd,argument);
+}
+}
 std::string phaseProfilePath066;
 void flushPhaseProfile066(){
  if(phaseProfilePath066.empty()||(!phaseProfile066.count&&!phaseProfile066.pending.frames))return;
  if(auto*f=std::fopen(phaseProfilePath066.c_str(),"a")){bool good=phaseProfile066.dump(f);int closed=std::fclose(f);if(good&&!closed)phaseProfile066.clear();}
 }
+// Build 078r P6: for Hole frames of the main loop endFrame() leaves the GE
+// running after sceGuFinish and the loop waits for it right after the next
+// sceDisplayWaitVblankStart(), before the swap. Normal frames are unchanged (the
+// GE is idle by then); a frame whose CPU build ends before the vblank but whose
+// GE tail does not keeps the 2-vblank cadence instead of losing a vblank.
+// Every path that reuses the list or GE-read memory waits first: the loop top,
+// beginFrame() and loop exit. storage-legacy077.flag restores the old sync.
+bool geInFlight078=false,deferGeSync078=false;
+void waitGe078() {
+    if (!geInFlight078) return;
+    const uint32_t start=sceKernelGetSystemTimeLow();
+    sceGuSync(GU_SYNC_FINISH,GU_SYNC_WHAT_DONE);
+    geInFlight078=false;
+    RenderProfile078::geWaited(sceKernelGetSystemTimeLow()-start);
+}
+
 bool beginFrame(bool builderMenu=false) {
+    waitGe078();
     if(phaseProfile066.enabled)phaseProfile066.begin(sceKernelGetSystemTimeLow());
     if (builderMenu && builderPresent.graphicsFailed()) return false;
     if (sceGuStart(GU_DIRECT,displayList)<0 && ((builderMenu && builderPresent.hasOverlay()) || worldGiftActive())) {
@@ -5534,6 +5675,13 @@ void endFrame(bool builderMenu=false) {
 #ifdef UCG_VICTORY_PROBE
     const unsigned geStart=victoryRenderSample.active?sceKernelGetSystemTimeLow():0;
 #endif
+    if (deferGeSync078 && !builderFrame && finished>=0 && !worldGiftActive() && !Perf077::legacy) {
+        geInFlight078=true;
+        RenderProfile078::geDeferred();
+        if(phaseProfile066.enabled)phaseProfile066.synced(sceKernelGetSystemTimeLow());
+        worldGiftSubmitted(true);
+        return;
+    }
     const int synchronized=sceGuSync(GU_SYNC_FINISH,GU_SYNC_WHAT_DONE);
     if(phaseProfile066.enabled)phaseProfile066.synced(sceKernelGetSystemTimeLow());
     worldGiftSubmitted(finished>=0 && synchronized>=0);
@@ -5824,7 +5972,10 @@ void drawAnimatedBack(unsigned elapsedMs,bool profile=false) {
 
 void drawMenuTv(unsigned tick=UINT32_MAX) {
     if (tick==UINT32_MAX) tick=static_cast<unsigned>(sceKernelGetSystemTimeWide()*60/1000000);
-    drawTv(menuTv.cachedFrames()?menuTv.frame(tick):thoughts.menuFrame(tick));
+    // Build 080: the menu TV plays the original menu thoughts (random idle clips,
+    // as the villa and HUD do) instead of the 10-frame cache that repeated the
+    // same two clips; legacy keeps the cache.
+    drawTv(!Perf077::legacy?thoughts.menuFrame(tick):menuTv.cachedFrames()?menuTv.frame(tick):thoughts.menuFrame(tick));
 }
 
 #include "avatar_clicks058.hpp"
@@ -5854,7 +6005,7 @@ void drawSettings() {
     constexpr unsigned visible=6,items=static_cast<unsigned>(SettingsRow::Save);
     const auto localeU=static_cast<int16_t>(russian()?112:0);
     static const char* en[]={"Language","Background","Random","Shot Sensitivity:","Invert Shot","Buffer Shot","Master Volume:","Music Volume:","SFX Volume:"};
-    static const char* ru[]={"Язык","Фон","Случайный фон","Чувствительность удара","Инверсия удара","Буферизация удара","Общая громкость:","Громкость музыки:","Громкость звуков:"};
+    static const char* ru[]={"Язык","Фон","Случайный фон","Чувствительность удара:","Инверсия удара","Копить удар","Общая громкость:","Громкость музыки:","Громкость эффектов:"};
     for (unsigned n=0;n<visible && settingsFirst+n<items;++n) {
         const unsigned i=settingsFirst+n;const auto row=static_cast<SettingsRow>(i);
         const int y=52+25*n;const bool focus=settingsRow==row;
@@ -6595,11 +6746,8 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
     if (flow.screen==Screen::GameMenu) {
         if (EditorEntry054::available()) EditorEntry054::draw(flow.gameMenuChoice);
         else if (Endless054::available()) Endless054::drawChoice(flow.endlessSelected);
-        if (!EditorEntry054::available() && !Endless054::available() && russian()) {
-            setTexture(GU_PSM_8888,256,128,menuLabels);
-            patch({0,84,154,14,0,0},ViewX+209,168);
-            patch({0,102,154,14,0,0},ViewX+209,217);
-        }
+        // l10n-083: the RU locked-button text now comes from the ru-l10n mod capture in
+        // menu-scroll.pak, so the old "Откроется позже" overlay is no longer drawn.
     }
     if (flow.screen==Screen::Title || flow.screen==Screen::Main || flow.screen==Screen::GameMenu) {
         drawMenuTv(menuTick);
@@ -6618,6 +6766,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
         if (!hidesElysianScoring(currentCourse) && round.game.won && resultMs>=2000)
             showResultStats(course,round,levelClock,resultMs);
     }
+    RenderProfile078::mark(RenderProfile078::Field);
     if (flow.screen==Screen::Hole && (!result || !animated)) {
         const float horseZoom=isHorseCourse039(currentCourse)?round.horse.zoomPulse:1.0f;
         if (wizardBlind)
@@ -6639,6 +6788,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
             drawLiveResultSprite(elysianSwitchSlot512,0,&view,result && !round.game.won?1.0f:horseZoom);
             sceGuScissor(0,0,Width,Height);
         }
+        RenderProfile078::mark(RenderProfile078::Hud);
         setTexture(GU_PSM_5650,VisualWidth,HudHeight,hud);
         drawClock(totalClock,6,true);
         if (!hidesElysianScoring(currentCourse)) {
@@ -6647,6 +6797,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
             drawParBadge(backdrop,course.par,round.ticks*1000/60+resultMs);
         }
         drawLiveStats(round,backdrop,!hidesElysianScoring(currentCourse));
+        RenderProfile078::mark(RenderProfile078::World);
         sceGuScissor(ViewX+GameplayView::HudWidth,0,ViewX+ViewWidth,Height);
         if (currentCourse==PondCourse) {
             const unsigned frame=round.ticks*5/12%PondFrames;
@@ -6756,6 +6907,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
         drawMotionTokens(view,round.speedStage,round.speedRun,speedTokens,round.ticks);
         if (round.stopStage) drawMotionTokens(view,*round.stopStage,round.stopRun,stopTokens,round.ticks,
                                               round.stopStage==&FrontierStop408);
+        RenderProfile078::mark(RenderProfile078::Actors);
         if (currentCourse==CrimsonOutpostCourse) {
             drawFrontierEnemies416(view,round);
         } else {
@@ -6868,6 +7020,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
             drawHorseObjects039(view,round.horse,actorTint,currentCourse!=Elysian513Course,horseTint);
         }
         ActorLabelDraw054::flush();
+        RenderProfile078::mark(RenderProfile078::Overlay);
         drawBubbles(view,round.ticks);
         drawRoundKeys(view,round);
         if (finaleHole) drawGoldenTee518(view,round);
@@ -6988,7 +7141,9 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
 #ifdef UCG_VICTORY_PROBE
         const unsigned tvStart=victoryRenderSample.active?sceKernelGetSystemTimeLow():0;
 #endif
+        RenderProfile078::mark(RenderProfile078::HudTv);
         drawThoughtAndKey(round);
+        RenderProfile078::mark(RenderProfile078::Tail);
 #ifdef UCG_VICTORY_PROBE
         if (victoryRenderSample.active)
             victoryRenderSample.tvMax=std::max(victoryRenderSample.tvMax,sceKernelGetSystemTimeLow()-tvStart);
@@ -7020,7 +7175,7 @@ void render(const Flow& flow,const Course& course,const Round& round,unsigned el
     if (round.attractDemo) {
         const unsigned alpha=210+static_cast<unsigned>(45*(.5f+.5f*std::sin(elapsedMs*.005f)));
         const auto tint=GU_RGBA(255,255,255,alpha);
-        localeText(lang("DEMO PLAY","ДЕМОИГРА"),272,15,1.05f,tint,true);
+        localeText(lang("DEMO PLAY","ДЕМО ИГРА"),272,15,1.05f,tint,true);
         localeText(lang("Press × to return to the Title Screen","Нажмите ×, чтобы вернуться к заставке"),ViewX+272,256,.60f,tint,true);
     }
     if (menuScreen && !builderPresent.blocksInput() && !EditorLegacyGiftBlast::builderOwnsBuffers()) {
@@ -7202,6 +7357,7 @@ Advance advanceCampaign(const char* executable,Course& course,Round& round,SaveF
     if (restoreMusic || completed==HorseBroadcastCourse || courseMusic(completed)!=courseMusic(next)) startCourseMusic(next);
     logEvent(log,"advance",round.game);
     logEvent(log,"hole",round.game);
+    logHoleProbe079(log);
     trace("advance_ready");
     return Advance::NextHole;
 }
@@ -8018,17 +8174,56 @@ bool dumpFrame(const char* executable,const char* name) {
 
 #endif
 
+// l10n-083: title.bin = RC21 title layers + the first 136 swizzled rows of the sky with the
+// ru-l10n mod logos and splash line. Russian overlays those rows on the sky; English reads past them. The
+// file size stays checked exactly (TitleBytes + TitleRussianHeadBytes, then EOF).
+constexpr unsigned TitleRussianHeadBytes=136*1024;
+bool titleArtRussian=false;
+bool loadTitleLayers084(const std::string& path,unsigned offset,bool russianHead) {
+    unsigned bytes=MenuScroll::TitleBytes;
+    if (static_cast<unsigned>(sceGeEdramGetSize())<offset+bytes) return false;
+    earthboundOverwritten078(offset,bytes);
+    const auto file=openAssetFile(path.c_str());
+    auto* base=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(vram045(offset))|0x40000000u);
+    if (!file) return false;
+    alignas(64) uint8_t chunk[4096];
+    auto* target=base;
+    while (bytes) {
+        const unsigned size=std::min<unsigned>(bytes,sizeof chunk);
+        if (std::fread(chunk,size,1,file.get())!=1) return false;
+        std::memcpy(target,chunk,size);
+        target+=size;
+        bytes-=size;
+    }
+    target=base;
+    for (unsigned left=TitleRussianHeadBytes;left;) {
+        const unsigned size=std::min<unsigned>(left,sizeof chunk);
+        if (std::fread(chunk,size,1,file.get())!=1) return false;
+        if (russianHead) { std::memcpy(target,chunk,size); target+=size; }
+        left-=size;
+    }
+    if (std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    titleArtRussian=russianHead;
+    return true;
+}
+
 } // namespace
 
 int main(int argc,char** argv) {
     if(HomeExit067::install()<0){sceKernelExitGame();return 1;}
     const char* executable=argc>0?argv[0]:nullptr;
+#ifdef UCG_SWEEP
+    executable=Sweep081::AssetExe;  // assets of the installed game; state goes to UCGSWEEP
+    sceIoMkdir("ms0:/PSP/GAME/UCGSWEEP",0777);
+#endif
     if (ReleasePaths::disc(executable?executable:"")) {
         sceIoMkdir("ms0:/PSP",0777);
         sceIoMkdir("ms0:/PSP/GAME",0777);
         sceIoMkdir("ms0:/PSP/GAME/UCG054",0777);
     }
     const bool storageConfigured=ucg_storage::configure(executable?executable:"EBOOT.PBP");
+    // Build 079: Main runs at 333/166 MHz regardless of the CFW default.
+    Frame079::bootClock=Frame079::setBootClock();
     const bool editorReturning=EditorEntry054::isReturn(argc,argv);
 #ifdef UCG_DISC_BUILD
     sceIoMkdir("ms0:/PSP",0777);
@@ -8194,6 +8389,7 @@ int main(int argc,char** argv) {
         }
         return false;
     };
+    liveResultArt.residentEligible=commonResultArt.residentEligible=false;  // Build 086: result screens only
     if (!checkAsset(actorsReady,"actors.pak") || !checkAsset(flagsReady,"goal-flags.pak") ||
         !checkAsset(localizedAssets,localizedError) ||
         !checkAsset(CostumeScares056::open(executable),"costume-scares056.bin") ||
@@ -8499,7 +8695,8 @@ int main(int argc,char** argv) {
     unsigned titleLayersRead=0;
     const auto titlePath=assetPath(executable,"title.bin");
     const auto loadTitle=[&] {
-        if (titleArt || titlePath.empty()) return;
+        // l10n-083: a language switch reloads the layers with the other logo head.
+        if ((titleArt && titleArtRussian==russian()) || titlePath.empty()) return;
         constexpr unsigned offset=FrontierLightVramOffset;
         static_assert(offset+MenuScroll::TitleBytes<=2*1024*1024);
         titleReusedCourseVram=true;
@@ -8510,7 +8707,7 @@ int main(int argc,char** argv) {
         // Keep its unlock state; only the resident pixels need to be reloaded.
         Villa054::buttonReady=false;
         const auto started=sceKernelGetSystemTimeLow();
-        const bool loaded=loadVramRaw045(titlePath,offset,MenuScroll::TitleBytes);
+        const bool loaded=loadTitleLayers084(titlePath,offset,russian());
         titleLayersRead=sceKernelGetSystemTimeLow()-started;
         if (!loaded) {
             logEvent(log.c_str(),"title_layers_unavailable",round.game);
@@ -8734,11 +8931,108 @@ int main(int argc,char** argv) {
 
     phaseProfilePath066=statePath(executable,"frame-profile066.log");
     uint32_t profileFrameStart066=sceKernelGetSystemTimeLow(),profileStepUs066=0;
+    // Build 078r P8: one place that turns a finished render into a profile frame,
+    // used by every render branch of the loop (gameplay, menus, keyboard, XMB).
+    const auto profileRendered078=[&](unsigned kind,unsigned context,uint32_t renderStart){
+        if(!kind)return;
+        const uint32_t done=sceKernelGetSystemTimeLow();
+        unsigned actors=0;
+        if(kind==1)for(unsigned i=0;i<round.chuckles.count;++i)actors+=round.chuckles.bodies[i].radius>0;
+        phaseProfile066.observe(kind,context,done-profileFrameStart066,profileStepUs066,done-renderStart,
+                                phaseProfile066.buildUs,phaseProfile066.syncUs,actors);
+        profileFrameStart066=done;profileStepUs066=0;
+    };
+    bool gameplayWas078=false;
     while (running.load(std::memory_order_relaxed) && !HomeExit067::exitRequested() && !flow.quit) {
+        // Build 086: the Villa button page lives in VRAM that holes, results, endings,
+        // maps and mini-games also use. Any screen other than Main/GameMenu may have
+        // overwritten it, so Main reloads it on its next draw instead of showing stale pixels.
+        if (flow.screen!=Screen::Main && flow.screen!=Screen::GameMenu) Villa054::buttonReady=false;
+        // Build 086: background main-menu reads wait while the 2.4 s title intro plays,
+        // unless the player already asked for the menu. Released on any other screen.
+        MenuScroll::backgroundHold.store(flow.screen==Screen::Title && !titleMenuPending &&
+                                         sceKernelGetSystemTimeWide()-phaseStart<2400000ull,
+                                         std::memory_order_release);
         const bool profileActive066=flow.screen==Screen::Hole&&!round.paused&&!round.caught&&!round.game.won;
-        const bool profileFlush066=phaseProfile066.setActive(profileActive066);
-        if(!profileActive066){if(profileFlush066)flushPhaseProfile066();profileStepUs066=0;profileFrameStart066=sceKernelGetSystemTimeLow();}
+        // Build 078r P8: kinds besides gameplay (1): 2 menus/other screens, 3 hole
+        // result (caught/won), 4 level select, 5 loading/start intro, 6 pause,
+        // 7 endless. Context = course for 1/3/6, screen id otherwise. The attract
+        // demo is not recorded. storage-legacy077.flag: gameplay only, as in 079.
+        const unsigned profileKind078=profileActive066?1u:(Perf077::legacy || flow.screen==Screen::AttractDemo)?0u:
+            flow.screen==Screen::Hole?(round.paused?6u:3u):flow.screen==Screen::LevelSelect?4u:
+            (flow.screen==Screen::Loading || flow.screen==Screen::StartIntro)?5u:
+            (flow.screen==Screen::EndlessHole || flow.screen==Screen::EndlessResult)?7u:2u;
+        const unsigned profileContext078=(profileKind078==1 || profileKind078==3 || profileKind078==6)?
+            currentCourse:static_cast<unsigned>(flow.screen);
+        // The 079 flush edge stays "gameplay ended"; recording itself now spans all kinds.
+        const bool profileFlush066=gameplayWas078 && !profileActive066;
+        gameplayWas078=profileActive066;
+        phaseProfile066.setActive(profileKind078!=0);
+        if(!profileActive066){
+            // Build 079: no card write in the frame that starts the death,
+            // victory or pause sound; flush after 1.5 s idle or leaving Hole.
+            // Build 078r P8: while results/pause are recorded, the 1.5 s flush waits
+            // until the ring is half full; outside the Hole a 3/4-full ring is
+            // flushed. The card write is not counted in the next profile frame.
+            static uint64_t profilePending079=0;
+            bool flushed078=false;
+            if(profileFlush066){if(Perf077::legacy){flushPhaseProfile066();flushed078=true;}else profilePending079=sceKernelGetSystemTimeWide();}
+            if(profilePending079 && (flow.screen!=Screen::Hole || (sceKernelGetSystemTimeWide()-profilePending079>=1500000 &&
+               (Perf077::legacy || phaseProfile066.count>=16)))){flushPhaseProfile066();profilePending079=0;flushed078=true;}
+            else if(!Perf077::legacy && flow.screen!=Screen::Hole && phaseProfile066.count>=24){flushPhaseProfile066();flushed078=true;}
+            if(!profileKind078 || flushed078){profileStepUs066=0;profileFrameStart066=sceKernelGetSystemTimeLow();}
+        }
         sceDisplayWaitVblankStart();
+        Frame079::loopStart();
+        {   // Build 080: bank residency follows the hole being played.
+            const bool inHole=flow.screen==Screen::Hole || (flow.screen==Screen::Settings && settingsFromPause);
+            LiveResultArt::residencyScope(inHole?currentCourse:~0u,
+                flow.screen==Screen::Hole && !round.paused && !round.caught && !round.game.won);
+        }
+#ifdef UCG_SWEEP
+        {   // Build 081 sweep: every hole in index order for 15 s, no input,
+            // restart 1.5 s after a loss or win, profile flushed per hole.
+            static unsigned sweepIndex=0;static uint64_t sweepBoot=0,sweepStart=0,sweepEnded=0;static bool sweepDone=false;
+            const uint64_t now=sceKernelGetSystemTimeWide();  // loop `now` is set later
+            if (!sweepBoot) sweepBoot=now;
+            const auto enterSweep=[&](unsigned index) {
+                flushPhaseProfile066();
+                menuCourse=index;
+                if (!enterCourse(executable,index,course,round)) { Sweep081::log(log.c_str(),"enter_fail",index);return false; }
+                flow.screen=Screen::Hole;
+                round.totalTicks=progress.ticks;thoughts.begin(round.tvTick());resultStart=0;
+                startCourseMusic(currentCourse);
+                audio.play(Sound::Join);
+                logEvent(log.c_str(),"hole",round.game);logHoleProbe079(log.c_str());
+                Sweep081::log(log.c_str(),"enter",index);
+                sweepStart=now;sweepEnded=0;return true;
+            };
+            if (!sweepDone && now-sweepBoot>=4000000) {
+                if (!sweepStart) {
+                    // Self-test: writes outside UCGSWEEP must be refused (a=1, b=1).
+                    std::FILE* probe=std::fopen("ms0:/PSP/GAME/UCG054/sweep-probe.tmp","w");
+                    const bool openRefused=!probe;if (probe) std::fclose(probe);
+                    const bool removeRefused=sceIoRemove("ms0:/PSP/GAME/UCG054/sweep-probe.tmp")==Sweep081::Denied;
+                    Sweep081::log(log.c_str(),"selftest",0,openRefused,removeRefused);
+                    while (sweepIndex<CourseCount && !enterSweep(sweepIndex)) ++sweepIndex;
+                }
+                else if (flow.screen==Screen::Hole && (round.caught || round.game.won)) {
+                    if (!sweepEnded) sweepEnded=now;
+                    else if (now-sweepEnded>=1500000) { round.restart();resultStart=0;sweepEnded=0;++Sweep081::restarts; }
+                }
+                if (sweepStart && now-sweepStart>=15000000) {
+                    Sweep081::log(log.c_str(),"done",currentCourse,round.caught,round.game.won);
+                    ++sweepIndex;
+                    while (sweepIndex<CourseCount && !enterSweep(sweepIndex)) ++sweepIndex;
+                    if (sweepIndex>=CourseCount) {
+                        flushPhaseProfile066();Sweep081::log(log.c_str(),"complete",CourseCount);
+                        sweepDone=true;flow.quit=true;
+                    }
+                }
+            }
+        }
+#endif
+        waitGe078();  // Build 078r P6: the frame being swapped must be fully drawn
         if (frameReady) {
             screenDrawBuffer=sceGuSwapBuffers();
             builderPresent.presented();
@@ -8781,10 +9075,10 @@ int main(int argc,char** argv) {
                 if (!AttractRuntime::step(executable,course,round)) {good=false;break;}
             }
             if (!good) {returnFromAttract(now);continue;}
-            if (now-lastRender>=32000) {
+            if (Frame079::due(now,lastRender)) {
                 render(flow,course,round,static_cast<unsigned>((now-phaseStart)/1000),
                        AttractRuntime::levelTicks*5/3,round.totalTicks*5/3,AttractRuntime::resultMs(round));
-                frameReady=true;lastRender=now;
+                frameReady=true;lastRender=now;Frame079::rendered();
             }
             continue;
         }
@@ -8902,8 +9196,9 @@ int main(int argc,char** argv) {
             reportMapAudio(now);
 #endif
         if (keyboardActive) {
-            if (!oskMode || now-lastRender>=32000) {
+            if (!oskMode || Frame079::due(now,lastRender)) {
                 const unsigned renderStart=sceKernelGetSystemTimeLow();
+                phaseProfile066.buildUs=phaseProfile066.syncUs=0;
                 menuProbe.renderBegin(flow.screen);
                 render(flow,course,round,static_cast<unsigned>((now-phaseStart)/1000));
                 if (builderPresent.graphicsFailed() || giftGeFailure) break;
@@ -8912,8 +9207,9 @@ int main(int argc,char** argv) {
                 menuProbe.renderEnd();
                 hardwareProbe.renderMax[oskMode]=std::max(hardwareProbe.renderMax[oskMode],oskStart-renderStart);
                 hardwareProbe.oskMax[oskMode]=std::max(hardwareProbe.oskMax[oskMode],sceKernelGetSystemTimeLow()-oskStart);
+                profileRendered078(profileKind078,profileContext078,renderStart);
                 frameReady=true;
-                lastRender=now;
+                lastRender=now;Frame079::rendered();
             }
             continue;
         }
@@ -8937,14 +9233,17 @@ int main(int argc,char** argv) {
                 if ((triggers || pendingWorldDirection) && moveLevelSelection(triggers,elapsedMs,now,false,true))
                     audio.play(Sound::Select);
             }
-            if (now-lastRender>=32000) {
+            if (Frame079::due(now,lastRender)) {
+                const uint32_t renderStart078=sceKernelGetSystemTimeLow();
+                phaseProfile066.buildUs=phaseProfile066.syncUs=0;
                 menuProbe.renderBegin(flow.screen);
                 render(flow,course,round,elapsedMs,
                        0,0,0,UINT32_MAX,static_cast<unsigned>((now-menuStart)/1000%MenuScroll::PeriodMs));
                 if (builderPresent.graphicsFailed() || giftGeFailure) break;
                 frameReady=true;
                 menuProbe.renderEnd();
-                lastRender=now;
+                profileRendered078(profileKind078,profileContext078,renderStart078);
+                lastRender=now;Frame079::rendered();
             }
             updateXmb(false);
             continue;
@@ -9009,7 +9308,7 @@ int main(int argc,char** argv) {
                 }
             }
             render(flow,course,round,static_cast<unsigned>((now-phaseStart)/1000));
-            frameReady=true;lastRender=now;
+            frameReady=true;lastRender=now;Frame079::rendered();
             continue;
         }
         levelSelectArt.pollPrefetch();
@@ -9094,7 +9393,8 @@ int main(int argc,char** argv) {
             waitRelease=true;
             accumulator=0;
             audio.play(Sound::Pause);
-            logEvent(log.c_str(),round.paused?"pause":"resume",round.game);
+            if(Perf077::legacy)logEvent(log.c_str(),round.paused?"pause":"resume",round.game);
+            else queuePlayEvent(round.paused?"pause":"resume",round.game);
         };
         if (pauseInput) {
 #ifdef UCG_VICTORY_PROBE
@@ -9444,6 +9744,7 @@ int main(int argc,char** argv) {
                 }
                 audio.play(Sound::Join);
                 logEvent(log.c_str(),"hole",round.game);
+                logHoleProbe079(log.c_str());
             }
         }
         if (flow.screen!=Screen::Hole || round.paused || round.caught || round.game.won) round.stopCampaignAudio();
@@ -9558,6 +9859,7 @@ int main(int argc,char** argv) {
                 if (round.consumeBufferedControls()==ControlEvent::Shot) playControlShot(round);
                 round.liftHorse=false;
                 accumulator-=1000000;
+                ++Perf077::counters.ticks;
                 if (round.updateSkip(skipHeld)) {
                     skipRequested=true;
                     break;
@@ -9567,7 +9869,7 @@ int main(int argc,char** argv) {
             if (simulationStart)
                 victoryPerf.stepMax=std::max(victoryPerf.stepMax,sceKernelGetSystemTimeLow()-simulationStart);
 #endif
-            if(profileActive066)profileStepUs066+=sceKernelGetSystemTimeLow()-stepStart066;
+            if(profileKind078)profileStepUs066+=sceKernelGetSystemTimeLow()-stepStart066;
             if (!wasInSand && round.inSand) queuePlayEvent("sand",round.game);
             if (wasAirborne!=round.jump.airborne())
                 queuePlayEvent(round.jump.airborne()?"jump_pad":"jump_landed",round.game);
@@ -9644,7 +9946,7 @@ int main(int argc,char** argv) {
                 else {
                     thoughts.play(Thought::Win,round.tvTick());
                     thoughts.setFallback(Thought::Win);
-                    logEvent(log.c_str(),"goal",round.game);
+                    if(Perf077::legacy)logEvent(log.c_str(),"goal",round.game);else queuePlayEvent("goal",round.game);
                     if (currentCourse==SwitchCourse)
                         parkTransitionTrace.record("victory_ready","3_03","3_04",scoreFor(course,round).rank,round.ticks,round.coins.bonus);
                 }
@@ -9680,8 +9982,9 @@ int main(int argc,char** argv) {
                         audio.play(ghostCue);
                     }
                 }
-                logEvent(log.c_str(),round.backrooms?"backrooms":round.waterDead?"water":
-                         round.fellOut?"jump_out_of_bounds":"caught",round.game);
+                {const char* lost079=round.backrooms?"backrooms":round.waterDead?"water":
+                         round.fellOut?"jump_out_of_bounds":"caught";
+                 if(Perf077::legacy)logEvent(log.c_str(),lost079,round.game);else queuePlayEvent(lost079,round.game);}
             }
             unsigned resultMs=round.game.won?static_cast<unsigned>((now-resultStart)/1000):0;
             if (currentCourse==Elysian518Course && round.game.won && confirm && canAdvance(resultMs)) {
@@ -9791,18 +10094,26 @@ int main(int argc,char** argv) {
                 }
             }
         }
-        if (now-lastRender>=32000) {
+        if (Frame079::due(now,lastRender)) {
             const uint32_t renderStart066=sceKernelGetSystemTimeLow();phaseProfile066.buildUs=phaseProfile066.syncUs=0;
 #ifdef UCG_VICTORY_PROBE
             const unsigned renderStart=(victoryProbeStart || titleProbeStart || lossProbe.active())?sceKernelGetSystemTimeLow():0;
 #endif
             const auto mapReads=levelSelectArt.reads();
             menuProbe.renderBegin(flow.screen);
+            deferGeSync078=flow.screen==Screen::Hole;
+            {   // Build 086: resample after this frame's step, so the frame that scores
+                // (or pauses) no longer counts as play and pins nothing.
+                const bool inHole=flow.screen==Screen::Hole || (flow.screen==Screen::Settings && settingsFromPause);
+                LiveResultArt::residencyScope(inHole?currentCourse:~0u,
+                    flow.screen==Screen::Hole && !round.paused && !round.caught && !round.game.won);
+            }
             render(flow,course,round,flow.screen==Screen::ElysianEnding?endingClock.ms():
                    static_cast<unsigned>((now-phaseStart)/1000),
                    round.ticks*5/3,round.totalTicks*5/3,
                    resultStart?static_cast<unsigned>((now-resultStart)/1000):0,
                    UINT32_MAX,static_cast<unsigned>((now-menuStart)/1000%MenuScroll::PeriodMs),endingClock.fast,settingsFromPause);
+            deferGeSync078=false;
             if (builderPresent.graphicsFailed() || giftGeFailure) break;
             menuProbe.renderEnd();
 #ifdef UCG_VICTORY_PROBE
@@ -9834,11 +10145,19 @@ int main(int argc,char** argv) {
                 victoryRenderMax=std::max(victoryRenderMax,sceKernelGetSystemTimeLow()-renderStart);
             }
 #endif
-            if(profileActive066){const uint32_t done066=sceKernelGetSystemTimeLow();unsigned actors066=0;for(unsigned i=0;i<round.chuckles.count;++i)actors066+=round.chuckles.bodies[i].radius>0;phaseProfile066.observe(1,currentCourse,done066-profileFrameStart066,profileStepUs066,done066-renderStart066,phaseProfile066.buildUs,phaseProfile066.syncUs,actors066);profileFrameStart066=done066;profileStepUs066=0;}
+            profileRendered078(profileKind078,profileContext078,renderStart066);
             frameReady=true;
-            lastRender=now;
+            lastRender=now;Frame079::rendered();
+        } else if (flow.screen==Screen::Hole && !Perf077::legacy && !round.backrooms && currentCourse!=CataclysmCourse) {
+            // Build 078r P2: no render this vblank; fetch the HUD TV's next compressed
+            // group now so the GU build only inflates it (pixels unchanged).
+            thoughts.prefetch(round.tvTick(),4);
+        } else if (flow.screen!=Screen::Hole && !Perf077::legacy) {
+            // Build 080: same idle-vblank read-ahead for the menu TV.
+            thoughts.prefetchMenu(static_cast<unsigned>(sceKernelGetSystemTimeWide()*60/1000000),4);
         }
     }
+    waitGe078();  // Build 078r P6: nothing after the loop may touch a list the GE still runs
 #ifdef UCG_VICTORY_PROBE
     finishLossProbe(LossProbe::EndReason::Exit);
     finishVictoryProbe(sceKernelGetSystemTimeWide());
@@ -9852,6 +10171,7 @@ int main(int argc,char** argv) {
     parkTransitionTrace.record("shutdown",currentCourse<CourseCount?CourseIds[currentCourse]:"invalid","-",
                                running.load(std::memory_order_relaxed),flow.quit,static_cast<unsigned>(flow.screen));
     levelSelectArt.closePrefetch();
+    MenuScroll::backgroundHold.store(false,std::memory_order_release);
     menuStreaming.stop();
     reportCityField();
     flushMenu();

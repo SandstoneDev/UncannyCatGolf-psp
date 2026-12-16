@@ -18,6 +18,7 @@
 #include <type_traits>
 
 extern "C" std::FILE* __real_fopen(const char*,const char*);
+extern "C" int __real_stat(const char*,struct stat*);
 namespace {
 std::FILE* physicalOpen(const char* path,const char* mode){
     const auto physical=ReleaseIsoMap::physical(path);
@@ -38,8 +39,12 @@ struct Guard { Guard() { if(registryMutex>=0) sceKernelWaitSema(registryMutex,1,
 std::mutex& registryMutex(){alignas(std::mutex) static unsigned char memory[sizeof(std::mutex)];static auto* value=new(memory)std::mutex;return *value;}
 struct Guard { Guard() { registryMutex().lock(); } ~Guard() { registryMutex().unlock(); } };
 #endif
-static_assert(std::is_trivially_destructible<WindowPool<1>>::value,"pool survives global FILE destruction");
-WindowPool<1> decodedPool;
+// Build 084: 8 decoded windows (each with a Block of encoded input) so the
+// streams of one frame stop evicting each other; legacy mode uses 1, as RC21.
+constexpr unsigned DecodedWindows=8;
+static_assert(std::is_trivially_destructible<WindowPool<DecodedWindows>>::value,"pool survives global FILE destruction");
+WindowPool<DecodedWindows> decodedPool;
+unsigned windowTokens=0;  // tokens the availability semaphore was sized to
 bool poolReady=false;
 rawfile::Pool<4> rawFiles;
 static_assert(std::is_trivially_destructible<rawfile::Pool<4>>::value,"raw pool survives global FILE destruction");
@@ -53,7 +58,7 @@ void windowUnlock(void*){sceKernelSignalSema(windowMutex,1);}
 bool windowWait(void*){return windowAvailable>=0&&sceKernelWaitSema(windowAvailable,1,nullptr)>=0;}
 void windowSignal(void*){sceKernelSignalSema(windowAvailable,1);}
 #else
-struct HostWindows {std::mutex metadata,availability;std::condition_variable changed;unsigned tokens=1;};
+struct HostWindows {std::mutex metadata,availability;std::condition_variable changed;unsigned tokens=DecodedWindows;};
 std::mutex& rawFileMutex(){alignas(std::mutex) static unsigned char memory[sizeof(std::mutex)];static auto* value=new(memory)std::mutex;return *value;}
 bool rawFileLock(void*){rawFileMutex().lock();return true;}
 void rawFileUnlock(void*){rawFileMutex().unlock();}
@@ -63,13 +68,81 @@ void windowUnlock(void* context){static_cast<HostWindows*>(context)->metadata.un
 bool windowWait(void* context){auto& state=*static_cast<HostWindows*>(context);std::unique_lock<std::mutex> lock(state.availability);state.changed.wait(lock,[&](){return state.tokens!=0;});--state.tokens;return true;}
 void windowSignal(void* context){auto& state=*static_cast<HostWindows*>(context);{std::lock_guard<std::mutex> lock(state.availability);++state.tokens;}state.changed.notify_one();}
 #endif
-bool prepareWindows(){
- if(poolReady)return decodedPool.clear();
+bool sizeWindows(){
+ // Nothing is pinned at configure time; move the availability tokens to match.
+ const unsigned wanted=Perf077::legacy?1u:DecodedWindows;
+ if(!decodedPool.setActive(wanted))return false;
  void* context=nullptr;
 #ifndef __PSP__
  context=&hostWindows();
 #endif
- poolReady=decodedPool.initialize({windowLock,windowUnlock,windowWait,windowSignal,context});return poolReady;
+ while(windowTokens>wanted){if(!windowWait(context))return false;--windowTokens;}
+ while(windowTokens<wanted){windowSignal(context);++windowTokens;}
+ return true;
+}
+bool prepareWindows(){
+ if(poolReady)return decodedPool.clear()&&sizeWindows();
+ void* context=nullptr;
+#ifndef __PSP__
+ context=&hostWindows();
+#endif
+ poolReady=decodedPool.initialize({windowLock,windowUnlock,windowWait,windowSignal,context});
+ if(poolReady)windowTokens=DecodedWindows;
+ return poolReady&&sizeWindows();
+}
+// Build 077: validated descriptor indexes are cached by descriptor path in a
+// small budget, so reopening an immutable asset needs no descriptor FILE (no
+// kernel descriptor) and no index lookups through a FILE. Refusal or legacy
+// mode keeps the RC21 Reader path exactly. Entries in use are never evicted.
+constexpr uint32_t IndexBudgetBytes=32*1024;
+constexpr unsigned IndexSlots=8,IndexPathBytes=256;
+struct CachedIndex {char path[IndexPathBytes]{};void* table=nullptr;size_t bytes=0;uint32_t count=0,length=0;
+ long payloadBytes=0;bool smallRaw=false,valid=false;unsigned refs=0;uint64_t age=0;};
+CachedIndex indexCache[IndexSlots];uint64_t indexClock=0;
+void dropIndex(CachedIndex& entry){std::free(entry.table);Perf077::index.bytes-=std::min<uint32_t>(static_cast<uint32_t>(entry.bytes),Perf077::index.bytes);entry=CachedIndex{};}
+// Caller holds the registry Guard.
+CachedIndex* reclaimIndex(size_t bytes){
+ // Refuse without evicting when pinned tables alone leave no room.
+ size_t pinned=0;for(const auto& entry:indexCache)if(entry.table&&entry.refs)pinned+=entry.bytes;
+ if(pinned+bytes>IndexBudgetBytes)return nullptr;
+ for(;;){
+  CachedIndex* idle=nullptr;CachedIndex* empty=nullptr;
+  for(auto& entry:indexCache){
+   if(!entry.table){if(!empty)empty=&entry;continue;}
+   if(!entry.refs&&(!idle||entry.age<idle->age))idle=&entry;
+  }
+  if(empty&&Perf077::index.bytes+bytes<=IndexBudgetBytes)return empty;
+  if(!idle)return nullptr;
+  dropIndex(*idle);
+ }
+}
+void* allocateIndex(void* context,size_t bytes){
+ const char* path=static_cast<const char*>(context);
+ if(Perf077::legacy||!path||!bytes||bytes>IndexBudgetBytes||std::strlen(path)>=IndexPathBytes){++Perf077::index.refusals;return nullptr;}
+ Guard guard;
+ for(auto& entry:indexCache)if(entry.table&&!entry.refs&&!std::strcmp(entry.path,path))dropIndex(entry);
+ auto* slot=reclaimIndex(bytes);
+ void* memory=slot?std::malloc(bytes):nullptr;
+ if(!memory){++Perf077::index.refusals;return nullptr;}
+ std::strcpy(slot->path,path);slot->table=memory;slot->bytes=bytes;slot->refs=1;slot->valid=false;slot->age=++indexClock;
+ Perf077::index.bytes+=static_cast<uint32_t>(bytes);Perf077::index.peak=std::max(Perf077::index.peak,Perf077::index.bytes);++Perf077::index.fills;
+ return memory;
+}
+void commitIndex(void*,void* memory,uint32_t count,uint32_t length,bool smallRaw,long payloadBytes){
+ Guard guard;
+ for(auto& entry:indexCache)if(entry.table==memory){entry.count=count;entry.length=length;entry.smallRaw=smallRaw;entry.payloadBytes=payloadBytes;entry.valid=true;return;}
+}
+void releaseIndex(void*,void* memory,size_t){
+ Guard guard;
+ for(auto& entry:indexCache)if(entry.table==memory){if(entry.refs)--entry.refs;if(!entry.refs&&!entry.valid)dropIndex(entry);return;}
+}
+// Returns a pinned validated entry copy, or nullptr.
+bool lookupIndex(const char* path,CachedIndex& out){
+ if(Perf077::legacy)return false;
+ Guard guard;
+ for(auto& entry:indexCache)if(entry.valid&&entry.table&&!std::strcmp(entry.path,path)){
+  ++entry.refs;entry.age=++indexClock;out=entry;++Perf077::index.hits;return true;}
+ return false;
 }
 std::FILE* openPooled(const char*path,const char*mode){
  if(!mode || std::strcmp(mode,"rb")){errno=EINVAL;return nullptr;}
@@ -106,8 +179,10 @@ std::FILE* virtualOpen(const char* path,bool& recognized) {
     recognized=false;
     if (!eligible(path)) return nullptr;
     const std::string descriptor=std::string(path)+".ucb";
-    auto* input=openPooled(descriptor.c_str(),"rb");
-    if (!input) {
+    CachedIndex cached;
+    const bool resident=lookupIndex(descriptor.c_str(),cached);
+    auto* input=resident?nullptr:openPooled(descriptor.c_str(),"rb");
+    if (!input && !resident) {
         recognized=errno!=ENOENT;
         if(recognized)diagnostic::record("descriptor_open",errno);
         return nullptr;
@@ -115,11 +190,27 @@ std::FILE* virtualOpen(const char* path,bool& recognized) {
     recognized=true;
     unsigned selected=MaxFiles;
     { Guard guard;for(unsigned i=0;i<MaxFiles;++i) if(!slots[i].reserved) { slots[i].reserved=true;selected=i;break; } }
-    if (selected==MaxFiles) { diagnostic::record("virtual_slots",EMFILE,MaxFiles,MaxFiles);std::fclose(input);errno=EMFILE;return nullptr; }
+    // A pinned cache entry is unpinned by the Reader's release, or here.
+    const auto unpin=[&](){if(resident)releaseIndex(nullptr,cached.table,cached.bytes);};
+    const auto closeInput=[&](){if(input)std::fclose(input);};
+    if (selected==MaxFiles) { diagnostic::record("virtual_slots",EMFILE,MaxFiles,MaxFiles);closeInput();unpin();errno=EMFILE;return nullptr; }
     auto* reader=new(std::nothrow) Reader;
-    if (!reader) { diagnostic::record("reader_alloc",ENOMEM,sizeof(Reader),0);std::fclose(input);release(selected);errno=ENOMEM;return nullptr; }
-    if (!reader->setWindowHooks(decodedPool.hooks())) { std::fclose(input);delete reader;release(selected);errno=EIO;return nullptr; }
-    if (!reader->openOwned(input,payload.c_str(),openPooled)) { delete reader;release(selected);errno=EIO;return nullptr; }
+    if (!reader) { diagnostic::record("reader_alloc",ENOMEM,sizeof(Reader),0);closeInput();unpin();release(selected);errno=ENOMEM;return nullptr; }
+    ++Perf077::counters.virtualOpens;
+    if (!reader->setWindowHooks(decodedPool.hooks()) ||
+        !reader->setIndexHooks({allocateIndex,releaseIndex,commitIndex,const_cast<char*>(descriptor.c_str())})) {
+        closeInput();unpin();delete reader;release(selected);errno=EIO;return nullptr; }
+    bool opened=false;
+    if (resident) {
+        // On failure the Reader already released (unpinned) the entry;
+        // fall back to the ordinary descriptor path below.
+        opened=reader->openResident(cached.table,cached.count,cached.length,cached.smallRaw,cached.payloadBytes,payload.c_str(),openPooled);
+        if (!opened) {
+            input=openPooled(descriptor.c_str(),"rb");
+            if (!input) { delete reader;release(selected);errno=EIO;return nullptr; }
+        }
+    }
+    if (!opened && !reader->openOwned(input,payload.c_str(),openPooled)) { delete reader;release(selected);errno=EIO;return nullptr; }
 #ifdef __PSP__
     auto* file=funopen(reader,detail::read,nullptr,detail::seek,closeReader);
 #else
@@ -151,7 +242,7 @@ bool configure(const char* executable) {
     if(registryMutex<0) registryMutex=sceKernelCreateSema("ucg_storage",0,1,1,nullptr);
     if(registryMutex<0) return false;
     if(windowMutex<0) windowMutex=sceKernelCreateSema("ucg_windows_meta",0,1,1,nullptr);
-    if(windowAvailable<0) windowAvailable=sceKernelCreateSema("ucg_windows_free",0,1,1,nullptr);
+    if(windowAvailable<0) windowAvailable=sceKernelCreateSema("ucg_windows_free",0,DecodedWindows,DecodedWindows,nullptr);
     if(windowMutex<0||windowAvailable<0) return false;
     if(rawFileMutex<0)rawFileMutex=sceKernelCreateSema("ucg_storage_raw",0,1,1,nullptr);
     if(rawFileMutex<0)return false;
@@ -159,6 +250,19 @@ bool configure(const char* executable) {
     Guard guard;
     for (const auto& slot:slots) if (slot.reserved) return false;
     if(!rawFiles.initialize({rawFileLock,rawFileUnlock,nullptr},physicalOpen))return false;
+    // Build 077 A/B switch: this file on the Memory Stick restores the RC21
+    // storage behaviour (4 raw channels, no resident indexes) in this build.
+    Perf077::legacy=false;
+    for(auto& entry:indexCache)if(entry.table&&!entry.refs)dropIndex(entry);
+    // Existence only, without opening: no descriptor, no wrapped fopen/sceIoOpen
+    // at boot (RC21 made no I/O inside configure()).
+    if(executable){const auto flag=ReleaseIsoMap::physical(ReleasePaths::state(executable,"storage-legacy077.flag").c_str());
+#ifdef __PSP__
+     SceIoStat status{};Perf077::legacy=sceIoGetstat(flag.c_str(),&status)>=0;
+#else
+     struct stat status{};Perf077::legacy=__real_stat(flag.c_str(),&status)==0;
+#endif
+    }
     configured=false;root.clear();payload.clear();peak=0;
     if (!executable || !prepareWindows()) return false;
     root=ReleasePaths::assetDirectory(executable);payload=root+"storage.ucd";
@@ -178,6 +282,7 @@ bool virtualExists(const char* path) {
     return ::stat(physical.c_str(),&status)==0 && S_ISREG(status.st_mode);
 }
 bool isVirtual(std::FILE* file) { Guard guard;for(const auto& slot:slots) if(file && slot.file==file) return true;return false; }
+std::FILE* openRawAsset(const char* path) { if(!configured||!path){errno=EINVAL;return nullptr;} return rawFiles.open(path); }
 unsigned liveFiles() { Guard guard;unsigned result=0;for(const auto& slot:slots) result+=slot.file!=nullptr;return result; }
 unsigned peakFiles() { Guard guard;return peak; }
 unsigned rawOpenFiles(){return rawFiles.live();}
@@ -188,13 +293,13 @@ unsigned poolPeakPinned(){return decodedPool.stats().peakPinned;}
 unsigned poolPinned(){return decodedPool.stats().pinned;}
 unsigned poolInvalidReleases(){return static_cast<unsigned>(decodedPool.stats().invalidReleases); }
 } // namespace ucg_storage
-extern "C" std::FILE* __wrap_fopen(const char* path,const char* mode) { bool recognized=false;auto*f=NativeGame074::router.open(path,mode,recognized);return recognized?f:ucg_storage::wrap(path,mode); }
+extern "C" std::FILE* __wrap_fopen(const char* path,const char* mode) { bool recognized=false;auto*f=NativeGame074::loose?nullptr:NativeGame074::router.open(path,mode,recognized);return recognized?f:ucg_storage::wrap(path,mode); }
 extern "C" int __real_rename(const char*,const char*);
 extern "C" int __real_unlink(const char*);
 extern "C" int __real_remove(const char*);
 extern "C" int __real_stat(const char*,struct stat*);
-extern "C" int __wrap_rename(const char*a,const char*b){bool known=false;const int r=NativeGame074::router.rename(a,b,known);return known?r:__real_rename(a,b);}
-extern "C" int __wrap_unlink(const char*p){bool known=false;const int r=NativeGame074::router.unlink(p,known);return known?r:__real_unlink(p);}
-extern "C" int __wrap_remove(const char*p){bool known=false;const int r=NativeGame074::router.unlink(p,known);return known?r:__real_remove(p);}
-extern "C" int __wrap_stat(const char*p,struct stat*s){bool known=false;const int r=NativeGame074::router.stat(p,s,known);return known?r:__real_stat(p,s);}
+extern "C" int __wrap_rename(const char*a,const char*b){bool known=false;const int r=NativeGame074::loose?0:NativeGame074::router.rename(a,b,known);return known?r:__real_rename(a,b);}
+extern "C" int __wrap_unlink(const char*p){bool known=false;const int r=NativeGame074::loose?0:NativeGame074::router.unlink(p,known);return known?r:__real_unlink(p);}
+extern "C" int __wrap_remove(const char*p){bool known=false;const int r=NativeGame074::loose?0:NativeGame074::router.unlink(p,known);return known?r:__real_remove(p);}
+extern "C" int __wrap_stat(const char*p,struct stat*s){bool known=false;const int r=NativeGame074::loose?0:NativeGame074::router.stat(p,s,known);return known?r:__real_stat(p,s);}
 

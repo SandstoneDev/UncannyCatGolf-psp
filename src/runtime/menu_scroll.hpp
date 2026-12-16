@@ -4,6 +4,7 @@
 #include "visual.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <pspkernel.h>
 
 #include <cstdint>
@@ -32,9 +33,14 @@ constexpr float Scale=17.0f/32.0f, TileSize=200*Scale;
 
 static_assert(sizeof(Patch)==12 && FileBytes==2896068);
 
+// Build 086: the main thread holds background menu reads while the title intro
+// animation plays, so the card and CPU stay free for it. Foreground reads ignore it.
+inline std::atomic<bool> backgroundHold{false};
+
 inline bool readBytes(std::FILE* file,void* destination,unsigned bytes,bool background) {
     auto* pixels=static_cast<uint8_t*>(destination);
     while (bytes) {
+        while (background && backgroundHold.load(std::memory_order_acquire)) sceKernelDelayThread(4000);
         const unsigned count=background?std::min(32768u,bytes):bytes;
         if (std::fread(pixels,1,count,file)!=count) return false;
         pixels+=count;

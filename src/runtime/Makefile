@@ -4,10 +4,20 @@ CFLAGS = -O2 -G0 -Wall -Wextra -Werror -fno-align-functions -fno-align-loops -fn
 VISUAL_TEST ?= -DUCG_VICTORY_PROBE
 CXXFLAGS = -std=gnu++17 -fno-exceptions -fno-rtti $(VISUAL_TEST)
 LDFLAGS += -Wl,--gc-sections -Wl,--wrap=fopen -Wl,--wrap=rename -Wl,--wrap=unlink -Wl,--wrap=remove -Wl,--wrap=stat
+# Build 078r render counters (render_profile078.hpp): count-only GU wraps defined in main.cpp.
+LDFLAGS += -Wl,--wrap=sceGuDrawArray -Wl,--wrap=sceGuTexImage -Wl,--wrap=sceGuClutLoad
+# Build 078r P5: texture-state shadow (gu_state078.hpp).
+LDFLAGS += -Wl,--wrap=sceGuTexMode -Wl,--wrap=sceGuClutMode -Wl,--wrap=sceGuStart -Wl,--wrap=sceGuSendCommandi -Wl,--wrap=sceGuSendCommandf
 IO_AUDIT_WRAPS = sceIoOpen sceIoClose sceIoRead sceIoWrite sceIoLseek sceIoLseek32 sceIoOpenAsync sceIoCloseAsync sceIoReadAsync sceIoLseek32Async sceIoPollAsync sceIoWaitAsync sceIoWaitAsyncCB
 LDFLAGS += $(foreach symbol,$(IO_AUDIT_WRAPS),-Wl,--wrap=$(symbol))
+# Build 081 diagnostic sweep: make UCG_SWEEP=1 (never part of a release).
+ifeq ($(UCG_SWEEP),1)
+CXXFLAGS += -DUCG_SWEEP
+LDFLAGS += $(foreach symbol,sceIoRemove sceIoRename sceIoMkdir sceIoRmdir sceUtilitySavedataInitStart,-Wl,--wrap=$(symbol))
+LIBS += -lpsputility
+endif
 build/main.o build/main-disc.o: loss_probe.hpp loss_audio_stats.hpp io_audit.hpp transition_trace.hpp park_resource_io.hpp
-LIBS = -lpspsystemctrl_user -lpsprtc -lpspgu -lpspaudio -lz -lvorbisfile -lvorbis -logg -lstdc++ -lm
+LIBS = -lpspsystemctrl_user -lpsppower -lpsprtc -lpspgu -lpspaudio -lz -lvorbisfile -lvorbis -logg -lstdc++ -lm
 BUILD_PRX = 1
 PSP_FW_VERSION = 660
 # Preserve original Main84 SFO MEMSIZE=2 explicitly.
@@ -96,7 +106,7 @@ build/main.o build/main-disc.o: phone_settings054.hpp scene_clock.hpp world_stat
 
 build/main.o build/main-disc.o: shot_settings.hpp
 
-build/main.o build/main-disc.o: swarm_peer_grid066.hpp frame_profile066.hpp endless_hud_layout066.hpp chapter_loading066.inc
+build/main.o build/main-disc.o: swarm_peer_grid066.hpp frame_profile066.hpp render_profile078.hpp sprite_batch078.hpp gu_state078.hpp texture_t8078.hpp frontier_draw.hpp endless_hud_layout066.hpp chapter_loading066.inc
 
 build/main.o build/main-disc.o: home_exit067.hpp
 

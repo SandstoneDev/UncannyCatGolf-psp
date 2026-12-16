@@ -84,7 +84,6 @@ void drawLiveResultSprite(const LiveResultArt::Slot& slot,float slide=0,const Ga
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(tile.format?GU_PSM_5650:GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         const float x=sprite.x+tile.x-272,y=sprite.y+tile.y-136;
         const float left=anchor.x+(mirror?-x-tile.width:x)*scale,top=anchor.y+y*scale+slide;
         if (rainbow) {

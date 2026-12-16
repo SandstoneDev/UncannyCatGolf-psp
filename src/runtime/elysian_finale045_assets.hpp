@@ -1,4 +1,5 @@
 #pragma once
+#include "texture_t8078.hpp"
 
 ElysianEnding045 endingArt045;
 LiveResultArt mineBlastArt518,secretArt518,secretLabels518,cosmicFieldArt045,cosmicFlagArt045;
@@ -82,8 +83,19 @@ bool prepareNeutral518() {
     return true;
 }
 
+// Build 078r P7: when the Earthbound background has at most 256 exact colours
+// it lives in VRAM as swizzled T8 + this CLUT (256 KB instead of 1 MB, a quarter
+// of the GE texture bandwidth); otherwise as the original RGBA8888.
+alignas(64) uint32_t earthboundClut078[256]{};
+bool earthboundT8078=false;
+inline void earthboundOverwritten078(unsigned offset,unsigned bytes) {
+    if (offset<CosmicEarthboundOffset045+CosmicEarthboundBytes045 && offset+bytes>CosmicEarthboundOffset045)
+        earthboundT8078=false;
+}
+
 bool loadVramRaw045(const std::string& path,unsigned offset,unsigned bytes) {
     if (static_cast<unsigned>(sceGeEdramGetSize())<offset+bytes) return false;
+    earthboundOverwritten078(offset,bytes);
     const auto file=openAssetFile(path.c_str());
     auto* target=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(vram045(offset))|0x40000000u);
     if (!file) return false;
@@ -98,11 +110,50 @@ bool loadVramRaw045(const std::string& path,unsigned offset,unsigned bytes) {
     return std::fgetc(file.get())==EOF && !std::ferror(file.get());
 }
 
+// Build 078r P7: load an Earthbound background (RGBA8888, swizzled, 512x512).
+// Streams the file once, building exact-colour T8 bands; a 257th colour (or the
+// legacy flag) falls back to the unchanged raw load. A refused path is
+// remembered so its next load does not scan again.
+bool loadEarthbound078(const std::string& path) {
+    static_assert(CosmicEarthbound045Width==512 && CosmicEarthbound045Height==512 &&
+                  CosmicEarthboundBytes045==512*512*4);
+    static std::string refused;
+    earthboundT8078=false;
+    RenderProfile078::earthboundColors=-1;
+    if (Perf077::legacy || path==refused)
+        return loadVramRaw045(path,CosmicEarthboundOffset045,CosmicEarthboundBytes045);
+    if (static_cast<unsigned>(sceGeEdramGetSize())<CosmicEarthboundOffset045+CosmicEarthboundBytes045) return false;
+    const auto file=openAssetFile(path.c_str());
+    if (!file) return false;
+    auto* target=reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(vram045(CosmicEarthboundOffset045))|0x40000000u);
+    TextureT8078::Palette palette;
+    alignas(64) uint32_t chunk[1024];      // 4 KB of the file = a quarter band
+    alignas(64) uint8_t band[512*8];       // one swizzled T8 band
+    for (unsigned b=0;b<512/8;++b) {
+        for (unsigned part=0;part<4;++part) {
+            if (std::fread(chunk,sizeof chunk,1,file.get())!=1) return false;
+            if (!TextureT8078::convertTexels(chunk,part*1024,1024,512,band,palette)) {
+                refused=path;
+                RenderProfile078::earthboundColors=257;
+                return loadVramRaw045(path,CosmicEarthboundOffset045,CosmicEarthboundBytes045);
+            }
+        }
+        std::memcpy(target+b*sizeof band,band,sizeof band);
+    }
+    if (std::fgetc(file.get())!=EOF || std::ferror(file.get())) return false;
+    std::memcpy(earthboundClut078,palette.colors,sizeof earthboundClut078);
+    sceKernelDcacheWritebackRange(earthboundClut078,sizeof earthboundClut078);
+    earthboundT8078=true;
+    RenderProfile078::earthboundColors=static_cast<int>(palette.count);
+    return true;
+}
+
 template<unsigned Width,unsigned Height,unsigned Count>
 bool loadVramAtlas045(ParkPatchBank<Width,Height,Count>& bank,const std::string& path,unsigned offset) {
     constexpr unsigned Bytes=Width*Height*4;
     if (static_cast<unsigned>(sceGeEdramGetSize())<offset+Bytes) return false;
     auto* dest=vram045(offset);
+    earthboundOverwritten078(offset,Bytes);
     if constexpr (Bytes<=512*272*2) {
         unsigned generation=0;
         auto* scratch=clips.textureWorkspace<Bytes>(generation);
@@ -160,7 +211,7 @@ bool loadFinaleCourse045(const char* executable,unsigned index) {
                loadVramAtlas045(horseDefeatArt518,path("elysian-horse-defeat-5_18.pak"),HorseDefeatOffset518);
     }
     if (index==CosmicFirstCourse) {
-        return loadVramRaw045(path("cosmic-earthbound-6_01.bin"),CosmicEarthboundOffset045,CosmicEarthboundBytes045) &&
+        return loadEarthbound078(path("cosmic-earthbound-6_01.bin")) &&
                loadVramRaw045(path("cosmic-gate-pattern-6_01.bin"),CosmicGateOffset045,CosmicGateBytes045) &&
                loadVramAtlas045(cosmicGateArt045,path("cosmic-gate-props-6_01.pak"),CosmicGateArtOffset045) &&
                loadVramAtlas045(cosmicGateLabel045,path("cosmic-gate-label-6_01.pak"),CosmicGateLabelOffset045);

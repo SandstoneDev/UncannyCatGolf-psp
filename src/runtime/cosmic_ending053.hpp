@@ -96,7 +96,7 @@ bool prepare() {
     horseMeter039.invalidateShared();
     // All other course art has been released. Borrow both existing RAM workspaces.
     prepared=readPoses(workspace) && readGlass(workspace+GlassStart) &&
-             loadVramRaw045(earthPath,CosmicEarthboundOffset045,CosmicEarthboundBytes045) &&
+             loadEarthbound078(earthPath) &&
              atlas.loadDirect(atlasPath,reinterpret_cast<uint32_t*>(goalFlags.scratch()),false);
     return prepared;
 }
@@ -125,7 +125,6 @@ void drawGlass(unsigned i,unsigned visualMs) {
     sceGuClutMode(GU_PSM_8888,0,255,0);
     sceGuClutLoad(1,palette);
     sceGuTexImage(0,extent(sprite.w),extent(sprite.h),GlassPitch[i],glassPixels+GlassOffset[i]);
-    sceGuTexFlush();
     constexpr unsigned Step=16;
     const unsigned cols=(sprite.w+Step-1)/Step, rows=(sprite.h+Step-1)/Step;
     const unsigned count=2*(cols+1);

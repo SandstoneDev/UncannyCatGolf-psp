@@ -27,7 +27,7 @@ struct Attraction {
     const char* ru;
 };
 constexpr Attraction Attractions[]={
-    {Action::Checklist,322,398,VillaUnlocks::Id::Villa,"Villa Checklist","Список виллы"},
+    {Action::Checklist,322,398,VillaUnlocks::Id::Villa,"Villa Checklist","Дачный чеклист"},
     {Action::Poster,488,176,VillaUnlocks::Id::Villa,"Club Canny","Club Canny"},
     {Action::Gramophone,667,248,VillaUnlocks::Id::SoundTest,"Sound Test","Музыкальный проигрыватель"},
     {Action::BortBash,814,294,VillaUnlocks::Id::BortBash,"Bort Bash","Bort Bash"},
@@ -148,9 +148,11 @@ bool drawButton(bool focused,bool pressed) {
     setTexture(GU_PSM_8888,256,128,vram045(ButtonOffset));
     drawButtonBody(focused,ViewX+167,y);
     patch({219,0,26,26,0,0},ViewX+181,y+10);
-    localeText(lang("Summer Villa","Летняя вилла"),212,y,1.05f,White,false,151,true);
-    localeParagraph(lang("Relax, play or change costume","Отдых, мини-игры и костюмы"),
-                    212,y+16,1.0f,151,12);
+    localeText(lang("Summer Villa","Летняя дача"),212,y,1.05f,White,false,151,true);
+    // l10n-083: RU = ru-l10n MENU_Villa_D; smaller so its three lines fit the button.
+    localeParagraph(lang("Relax, play or change costume",
+                         "Место, чтобы расслабиться и отдохнуть от всей драмы. Попробуй мини-игру или переоденься!"),
+                    212,y+16,russian()?0.62f:1.0f,russian()?162:151,russian()?9.5f:12.0f);
     return true;
 }
 

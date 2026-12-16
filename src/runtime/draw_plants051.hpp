@@ -18,7 +18,6 @@ void drawCosmicPlantActors(const GameplayView& view,const LiveResultArt::Slot& s
         sceGuEnable(GU_TEXTURE_2D);
         sceGuTexMode(GU_PSM_8888,0,0,GU_TRUE);
         sceGuTexImage(0,extent(tile.width),extent(tile.height),tile.pitch,image.pixels);
-        sceGuTexFlush();
         const Patch art{0,0,static_cast<int16_t>(tile.width),static_cast<int16_t>(tile.height),
                         static_cast<int16_t>(slot.sprite.x+tile.x-272),static_cast<int16_t>(slot.sprite.y+tile.y-136)};
         for (unsigned n=0;n<count;++n)

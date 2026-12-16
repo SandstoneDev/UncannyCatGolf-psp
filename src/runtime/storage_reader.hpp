@@ -9,9 +9,12 @@
 #include <climits>
 #include <zlib.h>
 #include "storage_diagnostic.hpp"
+#include "perf077.hpp"
 
 namespace ucg_storage {
-struct DecodedWindow {unsigned char* data=nullptr;uint64_t serial=0;};
+// Build 084: `encoded` (optional, Block bytes) lets load() fetch a compressed
+// block with one read and inflate it from memory.
+struct DecodedWindow {unsigned char* data=nullptr;uint64_t serial=0;unsigned char* encoded=nullptr;};
 // Reader operations require caller serialization; hook providers must outlive
 // every Reader that installs them, including shutdown/early-failure destructors.
 struct WindowHooks {
@@ -20,6 +23,16 @@ struct WindowHooks {
  void(*invalidate)(void*,const void*,uint64_t)=nullptr;void* context=nullptr;
  bool complete()const{return acquire&&release&&invalidate;}
  bool empty()const{return !acquire&&!release&&!invalidate;}
+};
+// Optional in-memory copy of a descriptor's validated index. allocate may
+// refuse (budget/heap); the Reader then keeps the original FILE lookups.
+// context is only valid during open*(): release must not dereference it.
+// commit (optional) is told once the copy passed every open() check.
+struct IndexHooks {
+ void*(*allocate)(void*,size_t)=nullptr;void(*release)(void*,void*,size_t)=nullptr;
+ void(*commit)(void*,void*,uint32_t count,uint32_t length,bool smallRaw,long payloadBytes)=nullptr;void* context=nullptr;
+ bool complete()const{return allocate&&release;}
+ bool empty()const{return !allocate&&!release&&!commit;}
 };
 class Reader {
 public:
@@ -37,11 +50,38 @@ public:
         }
         windows_=hooks;hookError_=false;return true;
     }
+    bool setIndexHooks(IndexHooks hooks) {
+        if(index_||data_||owned_||activeRead_||table_||(!hooks.empty()&&!hooks.complete())) {
+            hookError_=failed_=true;return false;
+        }
+        indexHooks_=hooks;return true;
+    }
+    bool indexResident() const { return table_!=nullptr; }
+    static constexpr size_t indexEntryBytes() { return sizeof(Entry); }
+    // Open from an index copy that an earlier open() of the same immutable
+    // descriptor validated (handed out by the hooks owner). The descriptor
+    // FILE is not opened at all; the payload size must still match. The
+    // table is released through the installed hooks exactly like an owned one.
+    bool openResident(const void* table,uint32_t count,uint32_t length,bool smallRaw,long payloadBytes,
+                      const char* dataPath,Opener opener=std::fopen) {
+        close();
+        // Adopt the pinned table first so every refusal below releases it.
+        if(table&&indexHooks_.complete()){table_=static_cast<Entry*>(const_cast<void*>(table));tableBytes_=size_t(count)*sizeof(Entry);}
+        if(hookError_||!table_||!count) return reject("resident_args");
+        data_=opener(dataPath,"rb");
+        if (!data_) return reject("payload_open");
+        if (std::fseek(data_,0,SEEK_END)) return reject("payload_seek_end");
+        const long dataBytes=std::ftell(data_);
+        if (dataBytes!=payloadBytes) return reject("payload_size",0,dataBytes);
+        length_=length;count_=count;smallRaw_=smallRaw;return true;
+    }
     static constexpr size_t ownedWindowBytes(){return Block;}
     void close() {
         if(windows_.complete())windows_.invalidate(windows_.context,this,epoch_);
         if(owned_)std::free(owned_);
-        owned_=decoded_=nullptr;cachedSerial_=0;
+        if(table_)indexHooks_.release(indexHooks_.context,table_,tableBytes_);
+        table_=nullptr;tableBytes_=0;
+        owned_=decoded_=encoded_=nullptr;ownedEncoded_=false;cachedSerial_=0;
         if(!++epoch_)++epoch_;
         if (index_) std::fclose(index_);
         if (data_) std::fclose(data_);
@@ -73,12 +113,27 @@ public:
         const long dataBytes=std::ftell(data_);
         if (dataBytes<0 || dataBytes>INT32_MAX) return reject("payload_size",0,dataBytes);
         if (std::fseek(index_,32,SEEK_SET)) return reject("index_seek_entries");
+        if (count_ && indexHooks_.complete()) {
+            const size_t bytes=size_t(count_)*sizeof(Entry);
+            table_=static_cast<Entry*>(indexHooks_.allocate(indexHooks_.context,bytes));
+            if (table_) tableBytes_=bytes;
+        }
+        // Resident copy: fetch all records in one read, then parse in place
+        // (record i is copied out before slot i is overwritten).
+        if (table_) {
+            const size_t want=size_t(count_)*24,got=std::fread(table_,1,want,index_);
+            if (got!=want) return reject("index_entry_read",static_cast<uint32_t>(want),static_cast<uint32_t>(got));
+        }
         uint32_t logical=0;uLong crc=0;bool smallRaw=true;
         for (uint32_t i=0;i<count_;++i) {
             unsigned char raw[24];Entry e;
-            const auto read=std::fread(raw,1,24,index_);
-            if (read!=24) return reject("index_entry_read",24,read);
+            if (table_) std::memcpy(raw,reinterpret_cast<const unsigned char*>(table_)+size_t(i)*24,24);
+            else {
+                const auto read=std::fread(raw,1,24,index_);
+                if (read!=24) return reject("index_entry_read",24,read);
+            }
             crc=crc32(crc,raw,24);parse(raw,e);
+            if (table_) table_[i]=e;
             if (e.logical!=logical || !e.raw || e.raw>Block || !e.stored || e.stored>Block ||
                 e.codec>6 || (!e.codec && e.raw!=e.stored) || e.offset>static_cast<uint32_t>(dataBytes) ||
                 e.stored>static_cast<uint32_t>(dataBytes)-e.offset || e.raw>length_-logical) return reject("index_entry_bounds",length_,e.logical);
@@ -86,13 +141,20 @@ public:
             logical+=e.raw;
         }
         if (logical!=length_ || crc!=word(header+20)) return reject("index_crc",word(header+20),crc);
-        smallRaw_=smallRaw;return true;
+        smallRaw_=smallRaw;
+        if (table_) {
+            // The validated copy serves every lookup; release the descriptor
+            // handle now (RC21 kept it open for the Reader's whole lifetime).
+            if (indexHooks_.commit) indexHooks_.commit(indexHooks_.context,table_,count_,length_,smallRaw_,dataBytes);
+            std::fclose(index_);index_=nullptr;
+        }
+        return true;
     }
     uint32_t size() const { return length_; }
     uint32_t tell() const { return position_; }
     bool error() const { return failed_; }
     bool seek(int64_t offset,int origin) {
-        if (!index_) return false;
+        if (!index_ && !table_) return false;
         int64_t base=0;
         if (origin==SEEK_CUR) base=position_;
         else if (origin==SEEK_END) base=length_;
@@ -109,7 +171,7 @@ public:
     int readForStdio(void* destination,uint32_t wanted) {return readInternal(destination,wanted,true);}
 private:
     int readInternal(void* destination,uint32_t wanted,bool oneSmallRawBlock) {
-        if (!index_ || failed_ || (wanted && !destination) || wanted>INT_MAX) return -1;
+        if ((!index_ && !table_) || failed_ || (wanted && !destination) || wanted>INT_MAX) return -1;
         auto* output=static_cast<unsigned char*>(destination);
         uint32_t completed=0;
         const uint32_t available=position_<length_?length_-position_:0;
@@ -121,11 +183,14 @@ private:
         else if(pooled){
             if(!windows_.acquire(windows_.context,this,epoch_,window)){diagnostic::record("window_acquire",errno);failed_=true;return -1;}
         }else{
-            if(!owned_)owned_=static_cast<unsigned char*>(std::malloc(Block));
+            // Build 084: fast mode owns a second Block for one-read encoded input.
+            const size_t ownedBytes=Perf077::legacy?Block:2*size_t(Block);
+            if(!owned_){owned_=static_cast<unsigned char*>(std::malloc(ownedBytes));ownedEncoded_=owned_&&!Perf077::legacy;}
             if(!owned_){diagnostic::record("window_alloc",errno,Block,0);failed_=true;return -1;}
-            window={owned_,epoch_};
+            window={owned_,epoch_,ownedEncoded_?owned_+Block:nullptr};
         }
         ReadPin pin{this,windows_,epoch_,window,pooled};activeRead_=true;decoded_=window.data;
+        encoded_=Perf077::legacy?nullptr:window.encoded;
         if(!decoded_||!window.serial||failed_){diagnostic::record("window_token",errno);failed_=true;return -1;}
         if(cachedSerial_!=window.serial){decodedValid_=false;cachedSerial_=window.serial;}
         while (completed<wanted) {
@@ -142,17 +207,20 @@ private:
     }
 private:
     struct Entry { uint32_t logical,offset,stored,raw,crc,codec; } entry_{};
+    static_assert(sizeof(Entry)==24,"bulk index read parses records in place");
     std::FILE* index_=nullptr;std::FILE* data_=nullptr;
     uint32_t length_=0,count_=0,position_=0,cached_=UINT32_MAX;
     bool failed_=false,hookError_=false,activeRead_=false,decodedValid_=false,smallRaw_=false;
     WindowHooks windows_{};unsigned char* owned_=nullptr;unsigned char* decoded_=nullptr;
+    unsigned char* encoded_=nullptr;bool ownedEncoded_=false;
+    IndexHooks indexHooks_{};Entry* table_=nullptr;size_t tableBytes_=0;
     uint64_t epoch_=1,cachedSerial_=0;
     // Only the small encoded-input buffer is per Reader. Decoded storage is
     // owned lazily or borrowed and pinned across the complete read operation.
     alignas(64) unsigned char input_[4096];
     struct ReadPin {
         Reader* reader;WindowHooks hooks;uint64_t epoch;DecodedWindow window;bool pooled;
-        ~ReadPin(){reader->decoded_=nullptr;reader->activeRead_=false;if(pooled)hooks.release(hooks.context,reader,epoch,window);}
+        ~ReadPin(){reader->decoded_=nullptr;reader->encoded_=nullptr;reader->activeRead_=false;if(pooled)hooks.release(hooks.context,reader,epoch,window);}
     };
     static uint32_t word(const unsigned char* p) {
         return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);
@@ -162,6 +230,13 @@ private:
     }
     bool reject(const char* phase,uint32_t wanted=0,uint32_t got=0) {diagnostic::record(phase,errno,wanted,got);close();return false;}
     bool record(uint32_t index,Entry& e) {
+        // The resident copy holds exactly the entries open() validated and
+        // CRC-checked; load() still re-applies every bounds check to them.
+        if (table_) {
+            if (index>=count_) return diagnostic::fail("record_io",24,0);
+            e=table_[index];return true;
+        }
+        ++Perf077::counters.recordReads;
         unsigned char raw[24];
         if (index>=count_ || std::fseek(index_,32+static_cast<long>(index)*24,SEEK_SET) ||
             std::fread(raw,1,24,index_)!=24) return diagnostic::fail("record_io",24,0);
@@ -181,9 +256,17 @@ private:
         Reader* owner;
         unsigned encoded,expected,supplied=0,produced=0,calls=0;
         bool readFailed=false;
+        // Build 084: deflate data already in memory (the whole block was read once).
+        const unsigned char* memory=nullptr;
     };
     static unsigned backInput(void* context,z_const unsigned char** buffer) {
         auto& io=*static_cast<BackIO*>(context);
+        if (io.memory) {
+            const unsigned rest=io.encoded-io.supplied;
+            if (!rest) return 0;
+            *buffer=const_cast<unsigned char*>(io.memory+io.supplied);
+            io.supplied+=rest;return rest;
+        }
         const unsigned bytes=std::min<unsigned>(sizeof io.owner->input_,io.encoded-io.supplied);
         if (!bytes) return 0;
         const auto got=std::fread(io.owner->input_,1,bytes,io.owner->data_);
@@ -206,12 +289,15 @@ private:
         }
         io.produced+=bytes;++io.calls;return 0;
     }
-    bool inflateBackBlock(const Entry& e) {
+    // `memory` (build 084): the whole stored block, already read; nullptr reads
+    // the deflate data and trailer from data_ as in 080.
+    bool inflateBackBlock(const Entry& e,const unsigned char* memory=nullptr) {
         Budget budget;z_stream stream{};
         stream.zalloc=allocate;stream.zfree=release;stream.opaque=&budget;
         const int initialized=inflateBackInit(&stream,15,decoded_);
         if (initialized!=Z_OK) {diagnostic::record("inflate_back_init",initialized);return false;}
         BackIO io{this,e.stored-6,e.raw};
+        if (memory) io.memory=memory+2;
         stream.next_in=Z_NULL;stream.avail_in=0;
         const int result=inflateBack(&stream,backInput,&io,backOutput,&io);
         // Unlike inflate(), inflateBack() does not promise updated total counts.
@@ -228,8 +314,11 @@ private:
             }
         }
         unsigned char trailer[4];
-        const auto trailerBytes=std::fread(trailer,1,sizeof trailer,data_);
-        if (trailerBytes!=sizeof trailer) return diagnostic::fail("zlib_trailer",sizeof trailer,trailerBytes);
+        if (memory) std::memcpy(trailer,memory+e.stored-4,sizeof trailer);
+        else {
+            const auto trailerBytes=std::fread(trailer,1,sizeof trailer,data_);
+            if (trailerBytes!=sizeof trailer) return diagnostic::fail("zlib_trailer",sizeof trailer,trailerBytes);
+        }
         const uint32_t expected=uint32_t(trailer[0])<<24 | uint32_t(trailer[1])<<16 |
             uint32_t(trailer[2])<<8 | uint32_t(trailer[3]);
         // The zlib trailer covers filtered bytes, before load() reverses filters.
@@ -247,6 +336,32 @@ private:
         if (cmf==0x78) return inflateBackBlock(e);
         // Preserve v2's ordinary streaming path for other valid window sizes.
         return !std::fseek(data_,e.offset,SEEK_SET) && inflateStreamBlock(e);
+    }
+    // Build 084: the same checks and decoders over a block read with one fread
+    // (instead of a 2-byte header read, 4 KiB deflate reads and a 4-byte trailer).
+    bool inflateMemoryBlock(const Entry& e,const unsigned char* memory) {
+        if (e.stored<6) return diagnostic::fail("zlib_size",6,e.stored);
+        const unsigned cmf=memory[0],flags=memory[1];
+        if ((cmf&15)!=Z_DEFLATED || (cmf>>4)>7 || ((cmf<<8|flags)%31) || (flags&32)) return diagnostic::fail("zlib_header",Z_DEFLATED,cmf<<8|flags);
+        if (cmf==0x78) return inflateBackBlock(e,memory);
+        Budget budget;z_stream stream{};
+        stream.zalloc=allocate;stream.zfree=release;stream.opaque=&budget;
+        if (inflateInit(&stream)!=Z_OK) return false;
+        stream.next_in=const_cast<unsigned char*>(memory);stream.avail_in=e.stored;
+        unsigned char overflow=0;bool okay=false;
+        for (;;) {
+            stream.next_out=stream.total_out<e.raw?decoded_+stream.total_out:&overflow;
+            stream.avail_out=stream.total_out<e.raw?e.raw-static_cast<unsigned>(stream.total_out):1;
+            const auto beforeIn=stream.total_in,beforeOut=stream.total_out;
+            const int result=inflate(&stream,Z_NO_FLUSH);
+            if (stream.total_out>e.raw) break;
+            if (result==Z_STREAM_END) {
+                okay=stream.total_in==e.stored && stream.total_out==e.raw && !stream.avail_in;
+                break;
+            }
+            if (result!=Z_OK || (beforeIn==stream.total_in && beforeOut==stream.total_out)) break;
+        }
+        inflateEnd(&stream);return okay;
     }
     bool inflateStreamBlock(const Entry& e) {
         Budget budget;z_stream stream{};
@@ -298,6 +413,8 @@ private:
         std::free(visited);return true;
     }
     bool load() {
+        ++Perf077::counters.blockLoads;
+        Perf077::Timer timer(Perf077::counters.blockUs);
         decodedValid_=false;
         uint32_t found=UINT32_MAX;Entry next;
         if (cached_!=UINT32_MAX && position_>=entry_.logical && position_-entry_.logical<entry_.raw) {
@@ -323,7 +440,11 @@ private:
             !next.stored || next.stored>Block || next.codec>6 || (!next.codec && next.raw!=next.stored) ||
             next.offset>INT32_MAX) return diagnostic::fail("block_bounds");
         if (std::fseek(data_,next.offset,SEEK_SET)) return diagnostic::fail("block_seek",next.offset,0);
-        if (next.codec) { if (!inflateBlock(next)) return diagnostic::fail("block_inflate"); }
+        if (next.codec && encoded_) {
+            const auto got=std::fread(encoded_,1,next.stored,data_);
+            if (got!=next.stored) return diagnostic::fail("encoded_read",next.stored,got);
+            if (!inflateMemoryBlock(next,encoded_)) return diagnostic::fail("block_inflate");
+        } else if (next.codec) { if (!inflateBlock(next)) return diagnostic::fail("block_inflate"); }
         else {
             const auto got=std::fread(decoded_,1,next.raw,data_);
             if (got!=next.raw) return diagnostic::fail("raw_read",next.raw,got);
